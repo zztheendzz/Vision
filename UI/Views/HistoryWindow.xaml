@@ -1,0 +1,68 @@
+﻿<Window x:Class="UI.Views.HistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:UI.Views"
+        mc:Ignorable="d"
+        Title="HistoryWindow" Height="450" Width="800">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="Từ ngày" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <DatePicker x:Name="FromPicker" Width="120" Margin="0,0,12,0" />
+            <TextBlock Text="Đến ngày" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <DatePicker x:Name="ToPicker" Width="120" Margin="0,0,12,0" />
+            <TextBlock Text="Mã chứa" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox x:Name="CodeBox" Width="200" Margin="0,0,12,0" KeyDown="CodeBox_KeyDown"
+                     ToolTip="Gõ một phần của mã QR, không phân biệt hoa thường" />
+            <TextBlock Text="Kết quả" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <ComboBox x:Name="ResultBox" Width="100" Margin="0,0,12,0">
+                <ComboBoxItem Content="(tất cả)" IsSelected="True" />
+                <ComboBoxItem Content="OK" />
+                <ComboBoxItem Content="NG" />
+                <ComboBoxItem Content="ERROR" />
+                <ComboBoxItem Content="PASS" />
+                <ComboBoxItem Content="FAIL" />
+                <ComboBoxItem Content="REPAIR" />
+            </ComboBox>
+            <Button Content="Tìm" Click="Search_Click" Padding="14,3" IsDefault="True" />
+        </WrapPanel>
+
+        <DataGrid Grid.Row="1" x:Name="CodesGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" SelectionMode="Single" HeadersVisibility="Column"
+                  SelectionChanged="CodesGrid_SelectionChanged">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Mã" Binding="{Binding Code}" Width="2*" />
+                <DataGridTextColumn Header="Số lần quét" Binding="{Binding ScanCount}" Width="90" />
+                <DataGridTextColumn Header="Số lần Repair" Binding="{Binding RepairCount}" Width="100" />
+                <DataGridTextColumn Header="Kết quả gần nhất" Binding="{Binding LastResult}" Width="120" />
+                <DataGridTextColumn Header="Khuôn" Binding="{Binding Fixture}" Width="60" />
+                <DataGridTextColumn Header="Lúc" Binding="{Binding LastTime}" Width="140" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <TextBlock Grid.Row="2" x:Name="DetailTitle" Text="Chọn một mã để xem từng lần quét và kết quả khuôn"
+                   FontWeight="SemiBold" Margin="0,10,0,6" />
+
+        <DataGrid Grid.Row="3" x:Name="EventsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" SelectionMode="Single" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Lúc" Binding="{Binding Time}" Width="160" />
+                <DataGridTextColumn Header="Sự kiện" Binding="{Binding Kind}" Width="140" />
+                <DataGridTextColumn Header="Kết quả" Binding="{Binding Result}" Width="100" />
+                <DataGridTextColumn Header="Khuôn" Binding="{Binding Fixture}" Width="60" />
+                <DataGridTextColumn Header="Ghi chú" Binding="{Binding Note}" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <TextBlock Grid.Row="4" x:Name="StatusText" Margin="0,8,0,0" Foreground="#FFB74D" TextWrapping="Wrap" />
+    </Grid>
+</Window>

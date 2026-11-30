@@ -309,6 +309,8 @@ namespace Communication.Configuration
                     Int("Scan.TimeoutMs", "Quét khuôn – chờ trả lời (ms)", 800, 100, 10000, "Quét khuôn"),
                     Txt("Scan.Pattern", "Quét khuôn – mẫu trả lời", "{STATE}_{SS}_{NN}", "Quét khuôn",
                         "Một dòng trả lời: {STATE} = P/F/R (PASS/FAIL/REPAIR; còn B, I, E), {SS} = số khuôn (01, 02...), {NN} = số slot. Ví dụ P_01_2 = khuôn 1, slot 2 PASS."),
+                    Bool("SendStart", "Gửi START:mã cho khuôn sau khi đóng", true, "Chung",
+                         "Bật: đóng khuôn xong thì gửi START:mã như bình thường. Tắt (để thử): vẫn đóng khuôn và gắn mã nhưng không gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra."),
                     Bool("Interlock", "Khóa an toàn khi chạy tự động", true, "Chung",
                          "Chỉ áp dụng khi chạy tự động, bấm tay không bị chặn. Đóng chỉ khi có hàng; mở không khi đang test (BUSY); khuôn nằm trên không mở khi khuôn dưới đang mở. Tắt khi chỉ mô phỏng."),
                     Choice("OpenMode", "Chế độ đóng/mở khuôn", OpenModeStacked,

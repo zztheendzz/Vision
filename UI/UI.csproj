@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Communication\Communication.csproj" />
+    <ProjectReference Include="..\History\History.csproj" />
     <ProjectReference Include="..\Vision\Vision.csproj" />
   </ItemGroup>
 

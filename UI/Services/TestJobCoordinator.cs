@@ -91,6 +91,12 @@ namespace UI.Services
 
         public string FilePath => _path;
 
+        /// <summary>
+        /// Cài đặt khuôn test "Gửi START:mã cho khuôn sau khi đóng" (mặc định bật). Tắt (để thử): vẫn gắn mã và chạy chu trình như thường
+        /// nhưng KHÔNG gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra.
+        /// </summary>
+        public bool SendStart => _root.Catalog.GetGroupValueOrDefault(Communication.Configuration.DeviceType.Fixture, "SendStart") != "false";
+
         // ---------- Đọc ra ----------
 
         public IReadOnlyList<QueuedCode> QueueSnapshot()
@@ -194,6 +200,22 @@ namespace UI.Services
                 Save();                                          // ghi trước khi gửi: crash giữa chừng thì còn dấu vết
             }
             Changed?.Invoke();
+
+            if (!SendStart)
+            {
+                lock (_lock)
+                {
+                    job.Step = JobStep.Done;
+                    job.Note = "Đang tắt gửi START (chế độ thử): không gửi START, coi như xong";
+                    job.At = DateTime.Now;
+                    _needPickOut.Add(fixtureNo);
+                    Save();
+                }
+                Changed?.Invoke();
+                Log($"Khuôn {fixtureNo:00} đóng: gắn mã {job.Code}, KHÔNG gửi START (đang tắt gửi START)");
+                return null;
+            }
+
             Log($"Khuôn {fixtureNo:00} đóng: gắn mã {job.Code}, gửi START");
 
             string? error = null;
@@ -224,6 +246,7 @@ namespace UI.Services
         public void OnSlotResult(int fixtureNo, SlotState state)
         {
             string? message = null;
+            string? historyCode = null;
             lock (_lock)
             {
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
@@ -241,6 +264,7 @@ namespace UI.Services
                         // khuôn vẫn mở cho robot gắp sản phẩm ra
                         _jobs.Remove(job);
                         _needPickOut.Add(fixtureNo);
+                        historyCode = job.Code;
                         message = $"Khuôn {fixtureNo:00} báo REPAIR: bỏ mã {job.Code}, coi như chưa test (quét lại khi test lại)";
                         break;
 
@@ -253,6 +277,7 @@ namespace UI.Services
                         job.Note = "";
                         job.At = DateTime.Now;
                         _needPickOut.Add(fixtureNo);
+                        historyCode = job.Code;
                         message = $"Khuôn {fixtureNo:00} mã {job.Code}: {state.ToString().ToUpperInvariant()}";
                         break;
 
@@ -261,6 +286,7 @@ namespace UI.Services
                 }
                 Save();
             }
+            if (historyCode != null) HistoryService.Fixture(historyCode, fixtureNo, state);       // lịch sử: kết quả cuối của khuôn
             if (message != null) Log(message);
             Changed?.Invoke();
         }

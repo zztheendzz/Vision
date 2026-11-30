@@ -167,6 +167,17 @@ namespace UI.ViewModels.RunAndDisplay
             }
         }
 
+        /// <summary>Chạy thật: mỗi mã QR đọc được ghi vào lịch sử cùng kết luận cuối của lần chạy (OK / NG / ERROR).</summary>
+        private static void RecordScans(Vision.Graph.VisionGraph graph, GraphRunResult run, RunVerdict verdict)
+        {
+            foreach (var node in graph.Nodes.Where(n => n.ToolName == "ReadCode"))
+            {
+                if (!run.Nodes.TryGetValue(node.Id, out var nr) || nr.Status != NodeStatus.Ok || nr.OffBranch || nr.Result == null) continue;
+                if (nr.Result.Values.TryGetValue("Text", out var text) && !string.IsNullOrWhiteSpace(text))
+                    HistoryService.Scan(text, verdict);
+            }
+        }
+
         // ================= XEM MẪU / XÓA VẼ TAY =================
 
         /// <summary>true ngay sau một lần "Xem mẫu" thành công: khung ảnh xử lý hiện công cụ xóa vẽ tay. Học mẫu hoặc chạy lượt khác thì tắt.</summary>
@@ -394,9 +405,12 @@ namespace UI.ViewModels.RunAndDisplay
                 if (previewOnly && bad == 0) SetPreviewActive(true);
                 verdict = CycleRecordBuilder.Evaluate(graph, run).Verdict;
 
-                // Chạy thật: mã QR đọc được vào hàng đợi mã test (robot sắp gắp bỏ vào khuôn)
-                if (mode == RunMode.Live && targetNode == null && !previewOnly && verdict == RunVerdict.Ok)
-                    EnqueueScannedCodes(graph, run);
+                // Chạy thật: mọi mã QR đọc được ghi vào lịch sử; riêng lần chạy OK thì mã vào hàng đợi mã test (robot sắp gắp bỏ vào khuôn)
+                if (mode == RunMode.Live && targetNode == null && !previewOnly)
+                {
+                    RecordScans(graph, run, verdict ?? RunVerdict.Error);
+                    if (verdict == RunVerdict.Ok) EnqueueScannedCodes(graph, run);
+                }
 
                 // Chạy thật: gửi độ bù (hoặc NG) cho robot. Chạy thử / học mẫu thì bộ gửi tự bỏ qua.
                 var sent = await _dispatcher.DispatchAsync(graph, run, mode, ct);

@@ -73,6 +73,9 @@ namespace UI
         private void OpenTestJobs_Click(object sender, RoutedEventArgs e)
             => new TestJobsWindow(_viewModel.Devices.Jobs) { Owner = this }.Show();
 
+        private void OpenHistory_Click(object sender, RoutedEventArgs e)
+            => new HistoryWindow { Owner = this }.Show();
+
         private void OpenFovTable_Click(object sender, RoutedEventArgs e)
         {
             var window = new FovTableWindow

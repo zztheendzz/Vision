@@ -30,7 +30,7 @@ namespace UI.Views
         private void Float_Click(object sender, RoutedEventArgs e)
         {
             if (Application.Current.MainWindow is MainWindow main)
-                main.OpenRobotControl(DataContext as ViewModels.Device.DeviceViewModel);
+                main.OpenRobotControl(DataContext as UI.ViewModels.Device.DeviceViewModel);
         }
 
         // Nút nhích: nhấn = bắt đầu, thả nút / mất chuột / mất focus / đóng cửa sổ = dừng

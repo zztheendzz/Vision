@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.Sqlite;
+﻿using History.Model;
+using Microsoft.Data.Sqlite;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
