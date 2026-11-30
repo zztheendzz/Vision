@@ -10,12 +10,16 @@ using UI.ViewModels.Device;
 namespace UI.Services
 {
     /// <summary>
-    /// Bắt tay robot ↔ khuôn test bằng 2 bit PLC (mặc định M739 / M740, sửa được trong cài đặt khuôn):
-    ///   Bit "robot gắp xong" = 1  → chờ trễ mở → MỞ khuôn đích (số khuôn đọc từ thanh ghi, mặc định D642) → hạ bit về 0.
-    ///   Bit "robot đặt xong" = 1  → chờ trễ đóng → ĐÓNG khuôn đích (có cảm biến: CHECKSENSOR trước khi đóng;
-    ///                                không cảm biến: tin vào bit này) → hạ bit về 0.
-    /// Lệnh đi qua khóa an toàn (chế độ khuôn chồng / 2 bên A,B / chỉ 1 khuôn mở). Bị chặn hoặc lỗi thì KHÔNG hạ bit,
-    /// thử lại vài lần; vẫn không được thì dừng chạy tự động để robot không đặt hàng vào khuôn đóng.
+    /// Bắt tay robot ↔ khuôn test bằng 2 bit PLC (mặc định M739 / M740) và 1 thanh ghi số khuôn (mặc định D642):
+    ///   M739 = 1  Robot VỪA GẮP HÀNG RA khỏi khuôn D642 → (khuôn có cảm biến) CHECKSENSOR phải báo TRỐNG → gỡ bản ghi mã → hạ M739 về 0.
+    ///   M740 = 1  Robot VỪA BỎ HÀNG VÀO khuôn D642 → (khuôn có cảm biến) CHECKSENSOR phải báo CÓ HÀNG → ĐÓNG khuôn → hạ M740 về 0
+    ///             → gắn mã quét đầu hàng đợi vào khuôn và gửi START.
+    /// Việc MỞ khuôn do app tự quyết, không còn do PLC kích:
+    ///   - Khuôn báo test xong (PASS / FAIL / REPAIR...) → mở để robot gắp ra.
+    ///   - Có mã đang chờ trong hàng đợi → mở một khuôn trống để robot bỏ hàng vào (tối đa bằng số mã chờ).
+    /// Khuôn nào mở trước do khóa an toàn quyết (chế độ khuôn chồng / 2 bên A,B / chỉ 1). Bị chặn thì chờ, không dừng chạy.
+    /// Lệnh bị chặn hoặc lỗi lúc xử lý M739 / M740 thì KHÔNG hạ bit, thử lại vài lần; vẫn không được thì dừng chạy tự động
+    /// để robot không đặt hàng vào khuôn đóng / khuôn còn hàng.
     /// Chạy cùng chế độ tự động; vòng đọc ở thread nền, lệnh khuôn gửi trên UI thread.
     /// </summary>
     public sealed class FixtureHandshakeRunner : IDisposable
@@ -63,7 +67,7 @@ namespace UI.Services
             IsRunning = true;
             var ct = _cts.Token;
             _ = Task.Run(() => LoopAsync(plc, cfg.Name, picked, placed, reg, openDelay, closeDelay, pollMs, ct));
-            _log($"[khuôn] Bắt tay robot: mở khi {(picked.Length > 0 ? picked : "—")}=1 (trễ {openDelay} ms), đóng khi {(placed.Length > 0 ? placed : "—")}=1 (trễ {closeDelay} ms); khuôn đích đọc từ {reg}.");
+            _log($"[khuôn] Bắt tay robot: kiểm trống khi {(picked.Length > 0 ? picked : "—")}=1 (trễ {openDelay} ms), kiểm có hàng rồi đóng khi {(placed.Length > 0 ? placed : "—")}=1 (trễ {closeDelay} ms); số khuôn đọc từ {reg}. App tự mở khuôn khi test xong / có mã chờ.");
             return null;
         }
 
@@ -97,14 +101,16 @@ namespace UI.Services
 
                     if (pick)
                     {
-                        stopReason = await HandleAsync(plc, picked, reg, open: true, openDelay, ct);
+                        stopReason = await HandleAsync(plc, picked, reg, pickedOut: true, openDelay, ct);
                         if (stopReason != null) break;
                     }
                     if (place)
                     {
-                        stopReason = await HandleAsync(plc, placed, reg, open: false, closeDelay, ct);
+                        stopReason = await HandleAsync(plc, placed, reg, pickedOut: false, closeDelay, ct);
                         if (stopReason != null) break;
                     }
+
+                    await AutoOpenAsync(ct);
                 }
             }
             catch (OperationCanceledException) { }
@@ -118,10 +124,13 @@ namespace UI.Services
             }
         }
 
-        /// <summary>Xử lý một lần bit lên 1. Trả về lý do dừng nếu không làm được; null nếu xong (đã hạ bit).</summary>
-        private async Task<string?> HandleAsync(IPlcDriver plc, string bit, string reg, bool open, int delayMs, CancellationToken ct)
+        /// <summary>
+        /// Xử lý một lần bit lên 1. pickedOut = true: M739 (robot gắp ra, kiểm khuôn trống); false: M740 (robot bỏ vào, kiểm có hàng, đóng).
+        /// Trả về lý do dừng nếu không làm được; null nếu xong (đã hạ bit).
+        /// </summary>
+        private async Task<string?> HandleAsync(IPlcDriver plc, string bit, string reg, bool pickedOut, int delayMs, CancellationToken ct)
         {
-            string what = open ? "MỞ" : "ĐÓNG";
+            string what = pickedOut ? "KIỂM TRỐNG" : "ĐÓNG";
             int no;
             try { no = await plc.ReadWordAsync(reg, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -139,27 +148,41 @@ namespace UI.Services
             string? last = null;
             for (int attempt = 1; attempt <= Attempts; attempt++)
             {
-                last = await OnUiTaskAsync(() => DoAsync(fixture, open));
+                last = await OnUiTaskAsync(() => pickedOut ? CheckEmptyAsync(fixture) : DoAsync(fixture, open: false));
                 if (last == null) break;
                 _log($"[khuôn - LỖI] {what} khuôn {no:00} lần {attempt}/{Attempts}: {last}");
                 if (attempt < Attempts) await Task.Delay(RetryDelayMs, ct);
             }
-            if (last != null) return $"Không {what.ToLowerInvariant()} được khuôn {no:00} ({fixture.Name}): {last}";
+            if (last != null) return $"Khuôn {no:00} ({fixture.Name}) {what.ToLowerInvariant()} không được: {last}";
 
             try { await plc.WriteBitAsync(bit, false, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return $"Không hạ được bit {bit}: {ex.Message}";
             }
-            _log($"[khuôn] Đã {what.ToLowerInvariant()} khuôn {no:00}, hạ {bit} về 0.");
 
-            if (!open)
+            if (pickedOut)
             {
+                _log($"[khuôn] Robot đã gắp hàng ra khỏi khuôn {no:00}, hạ {bit} về 0.");
+                _root.Jobs.OnPickedOut(no);                  // gỡ bản ghi mã đã xong; khuôn thành khuôn trống
+            }
+            else
+            {
+                _log($"[khuôn] Đã đóng khuôn {no:00}, hạ {bit} về 0.");
                 // Khuôn đã đóng: gắn mã quét đầu hàng đợi vào khuôn và gửi START một lần. Lỗi chỉ ghi nhật ký, không dừng chạy.
                 string? jobError = await _root.Jobs.OnClosedAsync(no);
                 if (jobError != null) _log($"[khuôn - LỖI] {jobError}");
             }
             return null;
+        }
+
+        /// <summary>Sau khi robot gắp ra: khuôn có cảm biến phải báo trống. Chạy trên UI thread; null = đạt (hoặc khuôn không có cảm biến).</summary>
+        private static async Task<string?> CheckEmptyAsync(DeviceViewModel d)
+        {
+            if (!d.HasSensor) return null;                       // không cảm biến: tin vào bit robot gắp ra
+            var (hasGoods, error) = await d.CheckGoodsAsync();
+            if (error != null) return "không kiểm được cảm biến: " + error;
+            return hasGoods == true ? "cảm biến vẫn báo CÓ HÀNG sau khi robot gắp ra" : null;
         }
 
         /// <summary>Chạy trên UI thread. Trả về null nếu thành công, hoặc lý do lỗi.</summary>
@@ -181,6 +204,75 @@ namespace UI.Services
 
             bool ok = d.IsOpen == open;
             return ok ? null : (string.IsNullOrWhiteSpace(d.Message) ? "khuôn không đổi trạng thái" : d.Message);
+        }
+
+        private DateTime _lastAutoOpen = DateTime.MinValue;
+        private readonly Dictionary<int, string> _lastSkip = new();
+        private readonly Dictionary<int, DateTime> _retryAt = new();
+
+        /// <summary>
+        /// App tự mở khuôn (mỗi giây xét một lần): trước hết khuôn đã test xong cho robot gắp ra, sau đó khuôn trống cho robot bỏ hàng vào
+        /// (không mở nhiều hơn số mã đang chờ). Khóa an toàn chặn thì chờ và ghi nhật ký một lần; mở lỗi thì nghỉ 30 giây rồi thử lại.
+        /// </summary>
+        private async Task AutoOpenAsync(CancellationToken ct)
+        {
+            if ((DateTime.Now - _lastAutoOpen).TotalMilliseconds < 1000) return;
+            _lastAutoOpen = DateTime.Now;
+
+            var (takeOut, receive, need) = await OnUiAsync(() =>
+            {
+                var jobs = _root.Jobs;
+                var all = _root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled).OrderBy(d => d.FixtureNo).ToList();
+                var take = all.Where(d => d.IsOpen != true && jobs.NeedsPickOut(d.FixtureNo)).ToList();
+                bool Empty(DeviceViewModel d) => !jobs.HasJob(d.FixtureNo) && !jobs.NeedsPickOut(d.FixtureNo);
+                int openEmpty = all.Count(d => d.IsOpen == true && Empty(d));
+                int needed = jobs.ConfirmedQueueCount() - openEmpty;
+                var recv = all.Where(d => d.IsOpen == false && Empty(d)).ToList();
+                return (take, recv, needed);
+            });
+
+            foreach (var d in takeOut)
+            {
+                ct.ThrowIfCancellationRequested();
+                await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra");
+            }
+
+            int opened = 0;
+            foreach (var d in receive)
+            {
+                if (opened >= need) break;
+                ct.ThrowIfCancellationRequested();
+                if (await TryOpenAsync(d, "trống, có mã đang chờ, mở cho robot bỏ hàng vào")) opened++;
+            }
+        }
+
+        private async Task<bool> TryOpenAsync(DeviceViewModel d, string why)
+        {
+            int no = d.FixtureNo;
+            if (_retryAt.TryGetValue(no, out var until) && DateTime.Now < until) return false;
+
+            string? reason = await OnUiAsync(() => d.WhyCannotOpen());
+            if (reason != null)
+            {
+                if (!_lastSkip.TryGetValue(no, out var old) || old != reason)
+                {
+                    _lastSkip[no] = reason;
+                    _log($"[khuôn] Khuôn {no:00} {why} nhưng chưa mở được: {reason}");
+                }
+                return false;
+            }
+
+            _lastSkip.Remove(no);
+            _log($"[khuôn] Khuôn {no:00} {why}.");
+            string? error = await OnUiTaskAsync(() => DoAsync(d, open: true));
+            if (error != null)
+            {
+                _retryAt[no] = DateTime.Now.AddSeconds(30);
+                _log($"[khuôn - LỖI] Mở khuôn {no:00}: {error} (thử lại sau 30 giây)");
+                return false;
+            }
+            _retryAt.Remove(no);
+            return true;
         }
 
         /// <summary>Khi bật: hỏi trạng thái mở/đóng của từng khuôn đang nối, để khóa an toàn biết khuôn nào đang mở.</summary>

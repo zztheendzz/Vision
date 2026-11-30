@@ -828,7 +828,7 @@ namespace UI.ViewModels.Device
         {
             OpenFaulted = false;
             IsOpen = open;
-            if (open) { RobotPlaced = false; _owner.Jobs.OnOpened(FixtureNo); }   // vừa mở: chờ robot đặt hàng mới; mã đã xong được gỡ
+            if (open) RobotPlaced = false;   // vừa mở: chờ robot đặt hàng mới (mã đã xong chỉ được gỡ khi robot báo gắp ra, bit M739)
             FixtureStateText = open ? "Đang mở" : "Đang đóng";
         }
         [ObservableProperty] private string _sensorText = "Chưa kiểm";
@@ -1114,8 +1114,33 @@ namespace UI.ViewModels.Device
 
         // ---------- Khóa an toàn đóng / mở (chỉ cho chạy tự động; bấm tay không bị chặn) ----------
         //  Đóng: chỉ khi khuôn đang mở và có hàng (tự kiểm CHECKSENSOR trước khi đóng).
-        //  Mở:   không mở khi có slot đang test (BUSY) hoặc đã PASS; chỉ mở khi FAIL / REPAIR (retest).
+        //  Mở:   không mở khi có slot đang test (BUSY) hoặc mã chưa có kết quả cuối; khuôn đã báo PASS / FAIL / REPAIR thì mở được (robot gắp ra).
         //  Va chạm robot: khuôn nằm ngay trên không được mở khi khuôn nằm ngay dưới đang mở (hoặc chưa rõ).
+
+        /// <summary>
+        /// Gửi CHECKSENSOR rồi cho biết khuôn còn hàng không (chỉ khuôn có cảm biến). Trả về (true/false, null) nếu biết,
+        /// hoặc (null, lý do) nếu không kiểm được. Gọi trên luồng giao diện.
+        /// </summary>
+        public async Task<(bool? HasGoods, string? Error)> CheckGoodsAsync()
+        {
+            if (!HasSensor) return (null, "khuôn không có cảm biến");
+            if (_owner.Manager.GetLink(Id) is not ITransport transport || !transport.IsConnected)
+                return (null, "chưa kết nối khuôn này");
+            for (int i = 0; i < 50 && FixtureBusy; i++) await Task.Delay(100);
+            if (FixtureBusy) return (null, "khuôn đang bận lệnh khác");
+
+            foreach (var slot in Slots) slot.SampleText = "";            // xóa kết quả cũ để biết có trả lời mới không
+            FixtureBusy = true;
+            try { await SendFixtureCommandAsync(transport, FixtureCommand.CheckSensor); }
+            catch (Exception ex) { Log("LỖI", ex.Message); return (null, ex.Message); }
+            finally { FixtureBusy = false; }
+
+            if (Slots.All(x => x.SampleText.Length == 0)) return (null, "khuôn không trả lời CHECKSENSOR đúng mẫu");
+            return (Slots.Any(x => x.SampleText == "Có bản"), null);
+        }
+
+        /// <summary>Khuôn đang mở (hoặc chưa rõ) và mở được theo khóa an toàn lúc này; trả về lý do nếu không.</summary>
+        public string? WhyCannotOpen() => IsOpen == true ? "đã mở" : OpenBlockReason();
 
         private bool InterlockOn => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "Interlock") != "false";
 
@@ -1165,8 +1190,6 @@ namespace UI.ViewModels.Device
 
             var busy = Slots.FirstOrDefault(x => x.State == SlotState.Busy);
             if (busy != null) return $"{Name}: {busy.Title} đang test, chưa được mở";
-            var pass = Slots.FirstOrDefault(x => x.State == SlotState.Pass);
-            if (pass != null) return $"{Name}: {pass.Title} đang PASS, chỉ khuôn FAIL / REPAIR mới được mở";
 
             // Khuôn kề trên / kề dưới đang lỗi mở: không mở khuôn này
             foreach (var d in AllFixtures())

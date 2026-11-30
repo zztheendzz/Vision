@@ -54,8 +54,9 @@ namespace UI.Services
     ///  - Vision quét xong: mã vào HÀNG ĐỢI (theo thứ tự quét).
     ///  - Robot đặt hàng vào khuôn N (số khuôn đọc từ D642) và khuôn đóng xong: lấy mã ĐẦU hàng đợi gắn vào khuôn N,
     ///    gửi một lần "START:&lt;mã&gt;" tới khuôn N (không chờ trả lời, không gửi lại).
-    ///  - Khuôn báo kết quả: BUSY = đang test; PASS / FAIL... = xong; REPAIR = coi như chưa test, mã trả về ĐẦU hàng đợi.
+    ///  - Khuôn báo kết quả: BUSY = đang test; PASS / FAIL... = xong; REPAIR = coi như chưa test, mã bị bỏ (sản phẩm quét lại khi test lại).
     ///  - Chưa có kết quả cuối thì không mở khuôn (khóa an toàn lúc chạy tự động).
+    ///  - Khuôn báo xong (PASS / FAIL / REPAIR...): app tự mở khuôn cho robot gắp ra; robot gắp xong báo M739, app kiểm trống rồi gỡ bản ghi.
     /// Mọi thay đổi ghi xuống file ngay (ghi tạm rồi đổi tên) để mất điện / app sập vẫn đọc lại được.
     /// Khi bật: hỏi STATE từng khuôn, kết quả quyết định bước tiếp; khuôn không trả lời thì giữ nguyên, đánh dấu cần kiểm tra.
     /// Hàng đợi đọc từ file chưa dùng được cho đến khi người dùng xác nhận.
@@ -73,6 +74,9 @@ namespace UI.Services
         private readonly string _path;
         private List<QueuedCode> _queue = new();
         private List<FixtureJob> _jobs = new();
+
+        // Khuôn đã test xong (PASS / FAIL / REPAIR...), hàng còn bên trong, chờ app mở và robot gắp ra. Hết khi robot báo gắp ra (M739).
+        private readonly HashSet<int> _needPickOut = new();
 
         /// <summary>Có thay đổi (hàng đợi hoặc trạng thái): cửa sổ hiển thị tự làm mới. Có thể bắn từ luồng nền.</summary>
         public event Action? Changed;
@@ -144,7 +148,7 @@ namespace UI.Services
         /// <summary>Xóa bản ghi của một khuôn (người dùng kiểm tra xong, hoặc khuôn đã được dọn tay).</summary>
         public void ClearJob(int fixtureNo)
         {
-            lock (_lock) { _jobs.RemoveAll(j => j.FixtureNo == fixtureNo); Save(); }
+            lock (_lock) { _jobs.RemoveAll(j => j.FixtureNo == fixtureNo); _needPickOut.Remove(fixtureNo); Save(); }
             Changed?.Invoke();
         }
 
@@ -233,10 +237,11 @@ namespace UI.Services
                         break;
 
                     case SlotState.Repair:
-                        // Coi như chưa test: mở khuôn cho robot gắp sang khuôn khác, mã trả về đầu hàng đợi
-                        _queue.Insert(0, new QueuedCode { Code = job.Code });
+                        // Coi như chưa test: bỏ mã này (sản phẩm đưa lại sẽ được quét lại như sản phẩm mới),
+                        // khuôn vẫn mở cho robot gắp sản phẩm ra
                         _jobs.Remove(job);
-                        message = $"Khuôn {fixtureNo:00} báo REPAIR: mã {job.Code} trả về đầu hàng đợi";
+                        _needPickOut.Add(fixtureNo);
+                        message = $"Khuôn {fixtureNo:00} báo REPAIR: bỏ mã {job.Code}, coi như chưa test (quét lại khi test lại)";
                         break;
 
                     case SlotState.Pass:
@@ -247,6 +252,7 @@ namespace UI.Services
                         job.Result = state;
                         job.Note = "";
                         job.At = DateTime.Now;
+                        _needPickOut.Add(fixtureNo);
                         message = $"Khuôn {fixtureNo:00} mã {job.Code}: {state.ToString().ToUpperInvariant()}";
                         break;
 
@@ -259,19 +265,40 @@ namespace UI.Services
             Changed?.Invoke();
         }
 
-        /// <summary>Khuôn đã mở (robot gắp hàng ra): bản ghi đã có kết quả thì xóa; chưa xong thì giữ lại và cảnh báo.</summary>
-        public void OnOpened(int fixtureNo)
+        /// <summary>Robot báo đã gắp hàng ra khỏi khuôn (M739) và khuôn đã kiểm trống: gỡ bản ghi đã xong, khuôn trở thành khuôn trống.</summary>
+        public void OnPickedOut(int fixtureNo)
         {
             bool stillActive = false;
             lock (_lock)
             {
+                _needPickOut.Remove(fixtureNo);
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
-                if (job == null) return;
-                if (job.Step == JobStep.Done) { _jobs.Remove(job); Save(); }
-                else stillActive = true;
+                if (job != null)
+                {
+                    if (job.Step == JobStep.Done) { _jobs.Remove(job); Save(); }
+                    else stillActive = true;
+                }
             }
-            if (stillActive) Log($"[LỖI] Khuôn {fixtureNo:00} đã mở khi mã chưa có kết quả, giữ bản ghi để kiểm tra", error: true);
+            if (stillActive) Log($"[LỖI] Robot gắp ra khỏi khuôn {fixtureNo:00} khi mã chưa có kết quả, giữ bản ghi để kiểm tra", error: true);
             Changed?.Invoke();
+        }
+
+        /// <summary>Khuôn đã test xong, hàng còn trong khuôn, cần mở cho robot gắp ra.</summary>
+        public bool NeedsPickOut(int fixtureNo)
+        {
+            lock (_lock) return _needPickOut.Contains(fixtureNo);
+        }
+
+        /// <summary>Khuôn đang có mã (đang test hoặc chờ kiểm tra), không phải khuôn trống.</summary>
+        public bool HasJob(int fixtureNo)
+        {
+            lock (_lock) return _jobs.Any(j => j.FixtureNo == fixtureNo);
+        }
+
+        /// <summary>Số mã đã xác nhận đang chờ trong hàng đợi (mỗi mã cần một khuôn trống để robot bỏ vào).</summary>
+        public int ConfirmedQueueCount()
+        {
+            lock (_lock) return _queue.Count(q => q.Confirmed);
         }
 
         /// <summary>Lý do chưa được mở khuôn (chưa có kết quả cuối); null nếu mở được.</summary>
@@ -336,6 +363,7 @@ namespace UI.Services
                 _queue = file.Queue;
                 foreach (var q in _queue) q.Confirmed = false;           // sau lần tắt app: chờ người dùng xác nhận
                 _jobs = file.Jobs;
+                foreach (var j in _jobs.Where(j => j.Step == JobStep.Done)) _needPickOut.Add(j.FixtureNo);      // đã xong mà chưa gắp ra
 
                 // Bước Closed còn lại từ lần trước: không biết START đã đi chưa
                 foreach (var j in _jobs.Where(j => j.Step == JobStep.Closed))
