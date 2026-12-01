@@ -11,6 +11,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Windows.Input;
 using UI.Models;
 using UI.Services;
 using Vision.Calibration;
@@ -82,6 +83,98 @@ namespace UI.ViewModels.RunAndDisplay
         [NotifyCanExecuteChangedFor(nameof(TeachReferenceCommand))]
         [NotifyCanExecuteChangedFor(nameof(StopCommand))]
         private bool _isBusy;
+
+        // ---------- Chế độ chụp (dùng cho cả hai chức năng) ----------
+        /// <summary>Hai chế độ chụp. Tên trùng với kiểu trigger của camera: đổi chế độ thì kiểu trigger đổi theo trong lúc chạy.</summary>
+        public IReadOnlyList<string> CaptureModes { get; } = new[] { "Software", "Liên tục" };
+
+        /// <summary>
+        /// Software: gửi lệnh trigger sau khi robot dừng, nhận đúng khung sau lệnh.
+        /// Liên tục: camera chạy tự do, bỏ <see cref="DiscardFrames"/> khung đầu (cũ) rồi lấy khung kế tiếp.
+        /// </summary>
+        [ObservableProperty] private string _captureMode = "Software";
+
+        /// <summary>Chế độ Liên tục: số khung cũ bỏ trước khi lấy ảnh đo.</summary>
+        [ObservableProperty] private int _discardFrames = 3;
+
+        private bool _loadingCapture;
+        private static string CapturePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "calib_capture.json");
+        private sealed record CaptureFile(string Mode, int Discard);
+
+        partial void OnCaptureModeChanged(string value) => SaveCapture();
+        partial void OnDiscardFramesChanged(int value) => SaveCapture();
+
+        private void LoadCapture()
+        {
+            try
+            {
+                if (!File.Exists(CapturePath)) return;
+                var file = JsonSerializer.Deserialize<CaptureFile>(File.ReadAllText(CapturePath));
+                if (file == null) return;
+                _loadingCapture = true;
+                if (CaptureModes.Contains(file.Mode)) CaptureMode = file.Mode;
+                DiscardFrames = Math.Clamp(file.Discard, 0, 20);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            finally { _loadingCapture = false; }
+        }
+
+        private void SaveCapture()
+        {
+            if (_loadingCapture) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(CapturePath)!);
+                File.WriteAllText(CapturePath, JsonSerializer.Serialize(new CaptureFile(CaptureMode, DiscardFrames)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppendLog("[cảnh báo] Không lưu được chế độ chụp: " + ex.Message);
+            }
+        }
+
+        private sealed class CaptureScope : IDisposable
+        {
+            private readonly List<Action> _undo;
+            private readonly RunViewModel _run;
+            public CaptureScope(List<Action> undo, RunViewModel run) { _undo = undo; _run = run; }
+            public void Dispose()
+            {
+                _run.CaptureDiscardFrames = 0;
+                foreach (var undo in _undo) { try { undo(); } catch { } }
+            }
+        }
+
+        /// <summary>
+        /// Đặt các camera đang nối sang kiểu trigger của chế độ chụp đã chọn và bật chế độ "ảnh phải chụp sau lúc gọi".
+        /// Dispose sẽ trả camera về kiểu trigger cũ. Không đặt được thì ném lỗi (không chạy với trigger sai).
+        /// </summary>
+        private CaptureScope BeginCaptureMode()
+        {
+            string mode = CaptureMode;
+            var undo = new List<Action>();
+            try
+            {
+                foreach (var (config, camera) in _devices.ConnectedCameras())
+                {
+                    string before = camera.TriggerMode;
+                    if (before == mode) continue;
+                    if (!camera.SetTriggerMode(mode))
+                        throw new InvalidOperationException($"Camera {config.Name}: không đặt được kiểu trigger {mode}: {camera.LastError}");
+                    undo.Add(() => camera.SetTriggerMode(before));
+                    AppendLog($"Camera {config.Name}: đổi trigger {before} → {mode} trong lúc chạy (sẽ trả lại sau).");
+                }
+            }
+            catch
+            {
+                foreach (var u in undo) { try { u(); } catch { } }
+                throw;
+            }
+            _run.CaptureDiscardFrames = mode == "Software" ? 1 : Math.Max(1, DiscardFrames);
+            AppendLog($"Chế độ chụp: {mode}" + (mode == "Liên tục" ? $", bỏ {_run.CaptureDiscardFrames} khung cũ trước mỗi ảnh." : ", xả khung cũ rồi gửi trigger."));
+            return new CaptureScope(undo, _run);
+        }
 
         // ---------- 1. Hiệu chuẩn tự động ----------
         /// <summary>Tên điểm tâm trong robot. Để trống = dùng đúng vị trí hiện tại của robot làm tâm.</summary>
@@ -175,6 +268,7 @@ namespace UI.ViewModels.RunAndDisplay
             _captureProgress = new Progress<CaptureSample>(AddCapture);
             _onSample = _captureProgress.Report;
             LoadReference();
+            LoadCapture();
         }
 
         // ================= LỆNH =================
@@ -241,6 +335,7 @@ namespace UI.ViewModels.RunAndDisplay
                 StatusText = "Đang hiệu chuẩn tự động...";
                 AppendLog($"=== Hiệu chuẩn tự động {DateTime.Now:HH:mm:ss} ===");
 
+                using var captureScope = BeginCaptureMode();
                 var result = await AutoCalibrator.RunAsync(robot, _run.MeasurePoseAsync, plan, _progress, ct, _onSample);
 
                 foreach (string w in result.Warnings) AppendLog("[cảnh báo] " + w);
@@ -319,6 +414,7 @@ namespace UI.ViewModels.RunAndDisplay
 
                 OffsetSender? send = null;
                 if (SendToPlc) send = SendOffsetToPlcAsync;
+                using var captureScope = BeginCaptureMode();
                 var result = await FixedShotPicker.RunAsync(robot, _run.MeasurePoseAsync, options, send, _progress, ct, _onSample);
 
                 AppendLog((result.Success ? "[xong] " : "[không gửi] ") + result.Message);
@@ -364,6 +460,7 @@ namespace UI.ViewModels.RunAndDisplay
                 StatusText = "Đang dạy vị trí chuẩn...";
                 AppendLog($"=== Dạy vị trí chuẩn {DateTime.Now:HH:mm:ss} ===");
 
+                using var captureScope = BeginCaptureMode();
                 var result = await FixedShotPicker.MeasureAsync(robot, _run.MeasurePoseAsync, options, _progress, ct, _onSample);
                 if (!result.Success || result.Pose is not { } pose)
                 {

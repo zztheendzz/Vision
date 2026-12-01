@@ -48,7 +48,6 @@ namespace Communication.Camera
         /// </summary>
         public bool IsConnected
         {
-            
             get { lock (_lockObj) { return _hAcqHandle != null && !_linkLost; } }
         }
 
@@ -79,8 +78,6 @@ namespace Communication.Camera
 
         private void WatchdogTick()
         {
-
-
             if (_linkLost || _disposed) return;
 
             if (LiveTimeoutSeconds > 0 && _isGrabbing && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > LiveTimeoutSeconds)
@@ -653,8 +650,7 @@ namespace Communication.Camera
 
                     // Dừng tiến trình acquisition ở tầng HALCON trước khi đổi mode Trigger.
                     // (Vì GrabImageAsync ngầm bật acquisition, khiến camera khóa TriggerMode không cho chỉnh sửa).
-                    if (useTrigger)
-                        TrySet("do_abort_grab", 1);
+                    TrySet("do_abort_grab", 1);      // luôn dừng acquisition trước khi đổi chế độ (cả khi chuyển về chạy liên tục)
 
                     string wanted = useTrigger ? "On" : "Off";
                     try
@@ -695,19 +691,52 @@ namespace Communication.Camera
         }
 
         /// <summary>
+        /// Đổi kiểu trigger đang dùng ("Liên tục", "Software" hoặc "Hardware") rồi áp xuống camera. Đã đúng kiểu thì không làm gì.
+        /// Thành công thì cập nhật <see cref="TriggerMode"/>; lỗi thì để nguyên và xem <see cref="LastError"/>.
+        /// </summary>
+        public bool SetTriggerMode(string mode)
+        {
+            if (string.Equals(TriggerMode, mode, StringComparison.Ordinal)) return true;
+            bool ok = mode switch
+            {
+                "Software" => ConfigureTrigger(true, true, HardwareLine),
+                "Hardware" => ConfigureTrigger(true, false, HardwareLine),
+                _ => ConfigureTrigger(false)
+            };
+            if (ok) TriggerMode = mode;
+            return ok;
+        }
+
+        /// <summary>
         /// Lấy MỘT khung ảnh mới (chụp sau lúc gọi). Người gọi sở hữu HImage trả về và phải Dispose.
         /// Nếu vòng chụp chưa chạy thì tự bật rồi tắt lại sau khi lấy xong; đang chạy (xem trực tiếp) thì dùng luôn.
         /// Trigger Software: tự gửi lệnh chụp. Hardware: chờ tín hiệu phần cứng đến hết thời gian chờ.
         /// </summary>
-        public async Task<HImage> GrabNextAsync(int timeoutMs = 3000, CancellationToken ct = default)
+        /// <param name="discardFrames">
+        /// 0 = lấy khung đầu tiên về (như cũ). Lớn hơn 0 = cần ảnh THẬT SỰ chụp sau lúc gọi (hiệu chuẩn):
+        /// chế độ "Liên tục" bỏ ngần này khung đầu (khung cũ còn trong hàng đợi của driver);
+        /// chế độ Software chờ xả hết khung còn sót rồi mới gửi lệnh trigger và nhận đúng khung sau lệnh.
+        /// </param>
+        public async Task<HImage> GrabNextAsync(int timeoutMs = 3000, CancellationToken ct = default, int discardFrames = 0)
         {
             if (!IsConnected) throw new InvalidOperationException("Camera chưa kết nối.");
+
+            bool software = TriggerMode == "Software";
+            bool flush = discardFrames > 0;
+            int skip = (!software && flush) ? discardFrames : 0;
+            // Software + xả: khung nào về trước lệnh trigger đều bỏ. Không xả: nhận khung đầu như cũ.
+            int accepting = (software && flush) ? 0 : 1;
 
             var tcs = new TaskCompletionSource<HImage>(TaskCreationOptions.RunContinuationsAsynchronously);
             void Handler(object? sender, HObject frame)
             {
                 HImage img = null;
-                try { img = new HImage(frame); }
+                try
+                {
+                    if (Volatile.Read(ref accepting) == 0) return;            // finally giải phóng khung
+                    if (Interlocked.Decrement(ref skip) >= 0) return;          // khung cũ trong hàng đợi: bỏ
+                    img = new HImage(frame);
+                }
                 catch (Exception ex) { tcs.TrySetException(ex); }
                 finally { frame.Dispose(); }
                 if (img != null && !tcs.TrySetResult(img)) img.Dispose();   // khung thứ hai trở đi: bỏ
@@ -719,9 +748,14 @@ namespace Communication.Camera
             {
                 if (startedHere) StartGrabbing();
 
-                if (TriggerMode == "Software")
+                if (software)
                 {
                     await Task.Delay(50, ct).ConfigureAwait(false);   // để vòng chụp kịp chờ khung
+                    if (flush)
+                    {
+                        await Task.Delay(150, ct).ConfigureAwait(false);   // xả khung còn sót trước khi gửi lệnh
+                        Volatile.Write(ref accepting, 1);
+                    }
                     if (!TriggerSoftware()) throw new InvalidOperationException(LastError);
                 }
 
@@ -869,11 +903,10 @@ namespace Communication.Camera
         #endregion
 
         #region Dispose
-        
+
         // Thực hiện giao diện IDisposable tiêu chuẩn để giải phóng tài nguyên an toàn
         public void Dispose()
         {
-
             Dispose(true);
             GC.SuppressFinalize(this);
         }

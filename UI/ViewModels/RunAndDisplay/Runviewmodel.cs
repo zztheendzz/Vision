@@ -258,6 +258,12 @@ namespace UI.ViewModels.RunAndDisplay
         /// <summary>Chụp một khung mới từ MỖI camera đang kết nối. Khóa là tên thiết bị; người gọi sở hữu các ảnh.</summary>
         private Task<Dictionary<string, HImage>> GrabFromCamerasAsync(CancellationToken ct) => GrabCamerasAsync(ct, null);
 
+        /// <summary>
+        /// Lớn hơn 0 khi hiệu chuẩn / chụp cố định đang chạy: mỗi lần chụp phải là ảnh chụp SAU lúc gọi
+        /// (bỏ ngần này khung cũ ở chế độ liên tục, xả khung còn sót ở chế độ Software). 0 = như cũ.
+        /// </summary>
+        public int CaptureDiscardFrames { get; set; }
+
         /// <summary>Chụp song song các camera đang nối; onlyCamera có tên thì chỉ chụp camera đó (theo FOV).</summary>
         private async Task<Dictionary<string, HImage>> GrabCamerasAsync(CancellationToken ct, string? onlyCamera)
         {
@@ -275,7 +281,7 @@ namespace UI.ViewModels.RunAndDisplay
 
             var images = new Dictionary<string, HImage>();
             // Chụp song song tất cả camera (mỗi camera tối đa 3 giây)
-            var grabs = cameras.Select(c => (Name: c.Config.Name, Task: c.Camera.GrabNextAsync(3000, ct))).ToList();
+            var grabs = cameras.Select(c => (Name: c.Config.Name, Task: c.Camera.GrabNextAsync(3000, ct, CaptureDiscardFrames))).ToList();
             try
             {
                 foreach (var (name, task) in grabs)

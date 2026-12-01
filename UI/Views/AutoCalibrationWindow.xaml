@@ -36,6 +36,8 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock Text="File hiệu chuẩn: tab 1 ghi vào đây, tab 2 đọc từ đây. Nhiều FOV: dùng {FOV}, vd calib/fov{FOV}.json"
@@ -49,6 +51,16 @@
                     <TextBlock Text="Chọn FOV" Foreground="{StaticResource VsMutedBrush}" />
                     <ComboBox ItemsSource="{Binding FovChoices}" SelectedItem="{Binding Fov, Mode=TwoWay}"
                               ToolTip="Calib cho vị trí chụp số mấy. Đặt robot và camera đúng vị trí chụp của FOV này trước khi chạy." />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Margin="12,0,0,0" Width="120">
+                    <TextBlock Text="Chế độ chụp" Foreground="{StaticResource VsMutedBrush}" />
+                    <ComboBox ItemsSource="{Binding CaptureModes}" SelectedItem="{Binding CaptureMode, Mode=TwoWay}"
+                              ToolTip="Software: gửi lệnh trigger sau khi robot dừng, nhận đúng khung sau lệnh.&#10;Liên tục: camera chạy tự do, bỏ vài khung cũ rồi lấy khung kế tiếp.&#10;Trong lúc chạy app tự đổi kiểu trigger của camera cho khớp, xong thì trả lại." />
+                </StackPanel>
+                <StackPanel Grid.Column="3" Margin="12,0,0,0" Width="90">
+                    <TextBlock Text="Số khung bỏ" Foreground="{StaticResource VsMutedBrush}" />
+                    <TextBox Text="{Binding DiscardFrames, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Chỉ dùng ở chế độ Liên tục: số khung cũ bỏ trước khi lấy ảnh đo (mặc định 3)." />
                 </StackPanel>
             </Grid>
 
