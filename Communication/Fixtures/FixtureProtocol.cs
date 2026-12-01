@@ -112,9 +112,9 @@ namespace Communication.Fixtures
             {
                 string pattern = _get($"Res.{key}.Pattern");
                 if (pattern.Length == 0) continue;
-                if (TryMatch(pattern, line, out int? s, out int? n, out _) && s != null && n != null)
+                if (TryMatch(pattern, line, out int? s, out int? n, out _) && s != null)
                 {
-                    ss = s.Value; nn = n.Value; state = st;
+                    ss = s.Value; nn = n ?? 1; state = st;          // không ghi số slot (khuôn 1 slot) = slot 1
                     return true;
                 }
             }
@@ -138,7 +138,7 @@ namespace Communication.Fixtures
             return int.TryParse(_get($"Res.{key}.Plc"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
         }
 
-        /// <summary>So một dòng với mẫu: {SS}, {NN} là số, {SLOTS} là chữ bất kỳ; phần còn lại phải đúng từng ký tự.</summary>
+        /// <summary>So một dòng với mẫu: {SS}, {NN} là số ({NN} có thể bỏ cùng dấu ngăn đứng trước), {SLOTS} là chữ bất kỳ; phần còn lại phải đúng từng ký tự.</summary>
         public static bool TryMatch(string template, string line, out int? ss, out int? nn, out string slots)
         {
             ss = nn = null; slots = "";
@@ -148,13 +148,21 @@ namespace Communication.Fixtures
             int last = 0;
             foreach (Match m in Placeholder.Matches(template))
             {
-                sb.Append(Regex.Escape(template.Substring(last, m.Index - last)));
-                sb.Append(m.Groups[1].Value.ToUpperInvariant() switch
+                string literal = template.Substring(last, m.Index - last);
+                string kind = m.Groups[1].Value.ToUpperInvariant();
+                if (kind == "NN")
                 {
-                    "SS" => @"(?<SS>\d+)",
-                    "NN" => @"(?<NN>\d+)",
-                    _ => @"(?<SLOTS>.*)"
-                });
+                    // Số slot có thể bỏ (khuôn 1 slot): "P_11" và "P_11_1" đều khớp mẫu "P_{SS}_{NN}". Dấu ngăn ngay trước {NN} bỏ theo.
+                    if (literal.Length > 0 && !char.IsLetterOrDigit(literal[^1]))
+                        sb.Append(Regex.Escape(literal[..^1])).Append("(?:").Append(Regex.Escape(literal[^1..])).Append(@"(?<NN>\d+))?");
+                    else
+                        sb.Append(Regex.Escape(literal)).Append(@"(?<NN>\d+)");
+                }
+                else
+                {
+                    sb.Append(Regex.Escape(literal));
+                    sb.Append(kind == "SS" ? @"(?<SS>\d+)" : @"(?<SLOTS>.*)");
+                }
                 last = m.Index + m.Length;
             }
             sb.Append(Regex.Escape(template.Substring(last))).Append('$');

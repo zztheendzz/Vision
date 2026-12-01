@@ -34,6 +34,27 @@ namespace UI.Views
 
         private void Search_Click(object sender, RoutedEventArgs e) => Search();
 
+        /// <summary>Đổi hai mật khẩu: phải nhập đúng mật khẩu thật hiện tại.</summary>
+        private void ChangePassword_Click(object sender, RoutedEventArgs e)
+        {
+            var ask = new HistoryLoginWindow(HistoryLoginMode.Login) { Owner = this, Title = "Nhập mật khẩu thật hiện tại" };
+            if (ask.ShowDialog() != true) return;
+            if (HistoryAccess.Check(ask.Password1) != HistoryAccessResult.Real)
+            {
+                MessageBox.Show(this, "Sai mật khẩu hiện tại.", "Lịch sử sản phẩm");
+                return;
+            }
+
+            var setup = new HistoryLoginWindow(HistoryLoginMode.Setup) { Owner = this };
+            if (setup.ShowDialog() != true) return;
+            try
+            {
+                HistoryAccess.Set(setup.Password1, setup.Password2);
+                MessageBox.Show(this, "Đã đổi mật khẩu.", "Lịch sử sản phẩm");
+            }
+            catch (Exception ex) { MessageBox.Show(this, "Không lưu được mật khẩu: " + ex.Message, "Lịch sử sản phẩm"); }
+        }
+
         private void CodeBox_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter) Search();

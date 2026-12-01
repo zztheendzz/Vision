@@ -24,8 +24,15 @@ namespace UI.Views
                 if (e.NewValue is ViewModels.RunAndDisplay.AutoCalibrationViewModel vm)
                     vm.Captures.CollectionChanged += (_, args) =>
                     {
-                        if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && vm.Captures.Count > 0)
-                            CaptureGrid.ScrollIntoView(vm.Captures[^1]);
+                        if (args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add || args.NewItems is not { Count: > 0 })
+                            return;
+                        var last = args.NewItems[^1];
+                        // Hoãn tới khi DataGrid xử lý xong dòng mới: cuộn ngay trong sự kiện gây lỗi "ItemsControl is inconsistent with its items source"
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            try { if (vm.Captures.Contains(last)) CaptureGrid.ScrollIntoView(last); }
+                            catch (Exception) { /* chỉ là cuộn: lỗi thì bỏ qua, không làm sập app */ }
+                        }, System.Windows.Threading.DispatcherPriority.Background);
                     };
             };
 

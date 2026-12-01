@@ -29,6 +29,13 @@ namespace UI.ViewModels.Device
 
         public IReadOnlyList<FieldViewModel> Fields { get; }
 
+        /// <summary>
+        /// Các ô hiện ở tab "Thông số". Camera: bỏ nhóm "Tinh chỉnh" (phơi sáng, gain, gamma...) vì đã chỉnh bằng thanh trượt ở tab "Thử nghiệm";
+        /// giá trị vẫn lưu vào cấu hình qua các ô này.
+        /// </summary>
+        public IReadOnlyList<FieldViewModel> EditorFields
+            => Config.Type == DeviceType.Camera ? Fields.Where(f => f.Def.Section != "Tinh chỉnh").ToList() : Fields;
+
         /// <summary>Tra ô theo khóa, để bảng khuôn test gắn từng cột: FieldMap[Ip].Text.</summary>
         public Dictionary<string, FieldViewModel> FieldMap { get; } = new();
 

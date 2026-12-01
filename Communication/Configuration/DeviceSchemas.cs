@@ -95,13 +95,13 @@ namespace Communication.Configuration
         /// <summary>Kết quả slot: khóa, tên, mẫu nhận về (null = không có), mã gửi PLC (null = không gửi).</summary>
         public static readonly (string Key, string Title, string? Pattern, int? Plc)[] FixtureResults =
         {
-            ("Busy",   "BUSY",   "B_{NN}_{SS}", 0),
+            ("Busy",   "BUSY",   "B_{SS}_{NN}", 0),
             ("Empty",  "EMPTY",  null,          1),
-            ("Pass",   "PASS",   "P_{NN}_{SS}", 2),
-            ("Repair", "REPAIR", "R_{NN}_{SS}", 3),
-            ("Fail",   "FAIL",   "F_{NN}_{SS}", 4),
-            ("Nan",    "NAN",    "I_{NN}_{SS}", 5),
-            ("Error",  "ERROR",  "E_{NN}_{SS}", null),
+            ("Pass",   "PASS",   "P_{SS}_{NN}", 2),
+            ("Repair", "REPAIR", "R_{SS}_{NN}", 3),
+            ("Fail",   "FAIL",   "F_{SS}_{NN}", 4),
+            ("Nan",    "NAN",    "I_{SS}_{NN}", 5),
+            ("Error",  "ERROR",  "E_{SS}_{NN}", null),
         };
 
         /// <summary>

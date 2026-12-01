@@ -72,6 +72,50 @@ namespace UI.ViewModels.Device
         [RelayCommand]
         private void ClearRawLog() => RawLog.Clear();
 
+        // ---------- Nhật ký giao tiếp (màn hình chính): mọi thứ app ghi / nhận ----------
+
+        /// <summary>
+        /// Mọi thứ app ghi và nhận: PLC (ghi mọi lần, đọc khi giá trị đổi), lệnh robot, và chữ gửi / nhận qua TCP
+        /// (khuôn test, cổng nhận, scanner...). Giữ tối đa 2000 dòng gần nhất.
+        /// </summary>
+        public ObservableCollection<LogLine> CommLog { get; } = new();
+
+        private void AddCommLog(string source, string kind, string text)
+        {
+            var line = new LogLine(DateTime.Now.ToString("HH:mm:ss.fff"), source, kind, text);
+            void Add()
+            {
+                CommLog.Add(line);
+                while (CommLog.Count > 2000) CommLog.RemoveAt(0);
+            }
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) Add();
+            else dispatcher.BeginInvoke(Add);
+        }
+
+        private void OnCommEntry(string device, string direction, string text) => AddCommLog(device, direction, text);
+
+        private void OnCommFrame(string source, string direction, byte[] data)
+        {
+            if (source.StartsWith("Quét ", StringComparison.Ordinal)) return;       // quét dải IP gửi hàng trăm gói: không đưa vào nhật ký chính
+            AddCommLog(source, direction, RawTrace.Visible(data));
+        }
+
+        [RelayCommand]
+        private void ClearCommLog() => CommLog.Clear();
+
+        [RelayCommand]
+        private void CopyCommLog()
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(string.Join(Environment.NewLine,
+                    CommLog.Select(l => $"{l.Time}  {l.Source}  {l.Kind}  {l.Text}")));
+                StatusMessage = "Đã chép nhật ký giao tiếp vào clipboard";
+            }
+            catch (Exception ex) { StatusMessage = "Không chép được: " + ex.Message; }
+        }
+
         [RelayCommand]
         private void CopyRawLog()
         {
@@ -87,6 +131,7 @@ namespace UI.ViewModels.Device
         /// <summary>Thêm một dòng vào nhật ký khuôn test (gọi từ luồng nào cũng được).</summary>
         public void AddFixtureLog(string source, string kind, string text)
         {
+            AddCommLog(source, kind, text);                   // cũng hiện ở nhật ký giao tiếp của màn hình chính
             var line = new LogLine(DateTime.Now.ToString("HH:mm:ss.fff"), source, kind, text);
             void Add()
             {
@@ -279,6 +324,8 @@ namespace UI.ViewModels.Device
             Manager = new DeviceManager(_catalog);
             Jobs = new TestJobCoordinator(this);
             RawTrace.Frame += OnRawFrame;
+            RawTrace.Frame += OnCommFrame;
+            Communication.Diagnostics.CommTrace.Entry += OnCommEntry;
 
             foreach (var schema in DeviceSchemas.All)
                 Types.Add(new DeviceTypeViewModel(schema, _catalog, this, dialogs));
@@ -425,6 +472,8 @@ namespace UI.ViewModels.Device
             if (IsDirty) TrySaveQuietly();        // lưu nốt khi đóng
             _listener?.Dispose();
             RawTrace.Frame -= OnRawFrame;
+            RawTrace.Frame -= OnCommFrame;
+            Communication.Diagnostics.CommTrace.Entry -= OnCommEntry;
 
             // Thoát app thì trả quyền điều khiển robot cho PLC, trước khi ngắt các kết nối
             try

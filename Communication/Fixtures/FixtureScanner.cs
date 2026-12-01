@@ -82,8 +82,9 @@ namespace Communication.Fixtures
                     if (!m.Success) { unparsed.Add(line); continue; }
                     int ss = int.Parse(m.Groups["SS"].Value);
                     if (!bySs.TryGetValue(ss, out var slots)) bySs[ss] = slots = new Dictionary<int, SlotState>();
-                    if (m.Groups["NN"].Success)
-                        slots[int.Parse(m.Groups["NN"].Value)] = StateOf(m.Groups["ST"].Success ? m.Groups["ST"].Value : "");
+                    // Không ghi số slot (khuôn 1 slot) = slot 1
+                    int nn = m.Groups["NN"].Success ? int.Parse(m.Groups["NN"].Value) : 1;
+                    slots[nn] = StateOf(m.Groups["ST"].Success ? m.Groups["ST"].Value : "");
                 }
 
                 if (bySs.Count == 0)
@@ -230,12 +231,18 @@ namespace Communication.Fixtures
             bool hasSs = false;
             foreach (Match m in Token.Matches(pattern))
             {
-                sb.Append(Regex.Escape(pattern.Substring(last, m.Index - last)));
+                string literal = pattern.Substring(last, m.Index - last);
                 switch (m.Groups[1].Value.ToUpperInvariant())
                 {
-                    case "STATE": sb.Append("(?<ST>[A-Za-z])"); break;
-                    case "SS": sb.Append(@"(?<SS>\d+)"); hasSs = true; break;
-                    default: sb.Append(@"(?<NN>\d+)"); break;
+                    case "STATE": sb.Append(Regex.Escape(literal)).Append("(?<ST>[A-Za-z])"); break;
+                    case "SS": sb.Append(Regex.Escape(literal)).Append(@"(?<SS>\d+)"); hasSs = true; break;
+                    default:
+                        // Số slot có thể bỏ (khuôn 1 slot): "P_11" và "P_11_1" đều khớp. Dấu ngăn ngay trước {NN} bỏ theo.
+                        if (literal.Length > 0 && !char.IsLetterOrDigit(literal[^1]))
+                            sb.Append(Regex.Escape(literal[..^1])).Append("(?:").Append(Regex.Escape(literal[^1..])).Append(@"(?<NN>\d+))?");
+                        else
+                            sb.Append(Regex.Escape(literal)).Append(@"(?<NN>\d+)");
+                        break;
                 }
                 last = m.Index + m.Length;
             }

@@ -61,8 +61,6 @@
             </MenuItem>
             <MenuItem Header="_Dự án">
                 <MenuItem IsEnabled="False" Header="Công thức (Recipe)..." />
-                <MenuItem Header="Hiệu chuẩn camera - robot (từ CSV)..." Command="{Binding CalibrateFromCsvCommand}" />
-                <MenuItem Header="Hiệu chuẩn tự động / chụp tại vị trí cố định..." Click="OpenAutoCalibration_Click" />
                 <MenuItem IsEnabled="False" Header="Thư mục ảnh mẫu..." />
             </MenuItem>
             <MenuItem Header="_Chạy">
@@ -84,12 +82,15 @@
                 <Separator />
                 <MenuItem Header="Cấu hình thiết bị..." Click="OpenDeviceConfig_Click" />
                 <MenuItem Header="Bản đồ tín hiệu PLC..." Click="OpenPlcMap_Click" />
-                <MenuItem Header="Điều khiển robot + camera (cửa sổ thả nổi)..." Click="OpenRobotControl_Click" />
-                <MenuItem Header="Bảng FOV (camera / nhánh / mẫu / hiệu chuẩn)..." Click="OpenFovTable_Click" />
                 <MenuItem Header="Mã test (hàng đợi mã QR, trạng thái từng khuôn)..." Click="OpenTestJobs_Click" />
-                <MenuItem Header="Lịch sử sản phẩm (tìm theo mã quét)..." Click="OpenHistory_Click" />
             </MenuItem>
             <MenuItem Header="C_ông cụ">
+                <MenuItem Header="Lịch sử sản phẩm (tìm theo mã quét)..." Click="OpenHistory_Click" />
+                <MenuItem Header="Điều khiển robot + camera (cửa sổ thả nổi)..." Click="OpenRobotControl_Click" />
+                <MenuItem Header="Bảng FOV (camera / nhánh / mẫu / hiệu chuẩn)..." Click="OpenFovTable_Click" />
+                <MenuItem Header="Hiệu chuẩn camera - robot (từ CSV)..." Command="{Binding CalibrateFromCsvCommand}" />
+                <MenuItem Header="Hiệu chuẩn tự động / chụp tại vị trí cố định..." Click="OpenAutoCalibration_Click" />
+                <Separator />
                 <MenuItem IsEnabled="False" Header="Tùy chọn..." />
             </MenuItem>
             <MenuItem Header="_Trợ giúp">
@@ -226,6 +227,33 @@
 
                     <TabItem Header="Kết nối">
                         <views:ConnectionsPanel />
+                    </TabItem>
+
+                    <TabItem Header="Giao tiếp">
+                        <Grid Background="{StaticResource VsWindowBrush}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" Margin="4,3">
+                                <Button Content="Xóa" Command="{Binding Devices.ClearCommLogCommand}" Padding="10,2" Margin="0,0,6,0" />
+                                <Button Content="Chép" Command="{Binding Devices.CopyCommLogCommand}" Padding="10,2" Margin="0,0,10,0"
+                                        ToolTip="Chép toàn bộ nhật ký vào clipboard" />
+                                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource VsMutedBrush}"
+                                           Text="Mọi thứ app ghi và nhận: PLC (ghi mọi lần, đọc khi giá trị đổi), lệnh robot, khuôn test, scanner" />
+                            </StackPanel>
+                            <DataGrid Grid.Row="1" x:Name="CommGrid" ItemsSource="{Binding Devices.CommLog}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                      HeadersVisibility="Column" FontFamily="Consolas" SelectionMode="Extended"
+                                      EnableRowVirtualization="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Giờ" Binding="{Binding Time}" Width="95" />
+                                    <DataGridTextColumn Header="Thiết bị" Binding="{Binding Source}" Width="150" />
+                                    <DataGridTextColumn Header="Hướng" Binding="{Binding Kind}" Width="70" />
+                                    <DataGridTextColumn Header="Nội dung" Binding="{Binding Text}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
                     </TabItem>
 
                     <TabItem Header="Kết quả">

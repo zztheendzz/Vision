@@ -18,6 +18,13 @@ namespace Communication.Drivers
             Disconnect(d.Id);
             var link = DeviceFactory.CreateLink(_catalog, d);
             if (link == null) return null;
+            // Bọc PLC và robot để mọi lần ghi / đọc / lệnh hiện ở nhật ký giao tiếp của màn hình chính
+            link = link switch
+            {
+                IPlcDriver plc => new TracingPlcDriver(plc, d.Name),
+                IRobotDriver robot => new TracingRobotDriver(robot, d.Name),
+                _ => link
+            };
             try { await link.ConnectAsync(ct).ConfigureAwait(false); }
             catch { link.Dispose(); throw; }
 

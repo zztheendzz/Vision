@@ -23,6 +23,14 @@ namespace UI
             _viewModel = new MainViewModel(new DialogService());
             DataContext = _viewModel;
 
+            // Nhật ký giao tiếp: tự cuộn tới dòng mới nhất
+            _viewModel.Devices.CommLog.CollectionChanged += (_, e) =>
+            {
+                if (e.NewItems is not { Count: > 0 }) return;
+                var last = e.NewItems[^1];
+                Dispatcher.BeginInvoke(() => { try { CommGrid.ScrollIntoView(last); } catch { } });
+            };
+
             // Còn thay đổi chưa lưu thì hỏi; chọn Hủy thì không đóng
             Closing += (_, e) =>
             {
@@ -73,8 +81,35 @@ namespace UI
         private void OpenTestJobs_Click(object sender, RoutedEventArgs e)
             => new TestJobsWindow(_viewModel.Devices.Jobs) { Owner = this }.Show();
 
+        /// <summary>
+        /// Lịch sử sản phẩm cần mật khẩu. Lần đầu: đặt hai mật khẩu. Mật khẩu thật mở lịch sử; mật khẩu giả chỉ báo "chưa hoàn thiện".
+        /// </summary>
         private void OpenHistory_Click(object sender, RoutedEventArgs e)
-            => new HistoryWindow { Owner = this }.Show();
+        {
+            if (!HistoryAccess.IsConfigured)
+            {
+                var setup = new HistoryLoginWindow(HistoryLoginMode.Setup) { Owner = this };
+                if (setup.ShowDialog() != true) return;
+                try { HistoryAccess.Set(setup.Password1, setup.Password2); }
+                catch (Exception ex) { MessageBox.Show(this, "Không lưu được mật khẩu: " + ex.Message, "Lịch sử sản phẩm"); return; }
+            }
+
+            var login = new HistoryLoginWindow(HistoryLoginMode.Login) { Owner = this };
+            if (login.ShowDialog() != true) return;
+
+            switch (HistoryAccess.Check(login.Password1))
+            {
+                case HistoryAccessResult.Real:
+                    new HistoryWindow { Owner = this }.Show();
+                    break;
+                case HistoryAccessResult.Decoy:
+                    MessageBox.Show(this, "Chức năng này chưa được hoàn thiện.", "Lịch sử sản phẩm");
+                    break;
+                default:
+                    MessageBox.Show(this, "Sai mật khẩu.", "Lịch sử sản phẩm");
+                    break;
+            }
+        }
 
         private void OpenFovTable_Click(object sender, RoutedEventArgs e)
         {

@@ -92,7 +92,7 @@ namespace Communication.Mitsubishi
             if (!_connected) return RobotPointReply.Fail("Robot chưa kết nối.");
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try { return RobotPointReply.Success(await Task.Run(LibReadCurrent, ct).ConfigureAwait(false)); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { return RobotPointReply.Fail(ex.Message); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return RobotPointReply.Fail(ex.Message + NoteFailure(ex)); }
             finally { _lock.Release(); }
         }
 
@@ -157,7 +157,7 @@ namespace Communication.Mitsubishi
             if (!_connected) return "Robot chưa kết nối";
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try { return await Task.Run(() => Lib.CurrentPositionP.ToString() ?? "", ct).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { return "Không đọc được vị trí: " + ex.Message; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return "Không đọc được vị trí: " + ex.Message + NoteFailure(ex); }
             finally { _lock.Release(); }
         }
 
@@ -180,10 +180,10 @@ namespace Communication.Mitsubishi
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                string hint = ex.Message.Contains("5600", StringComparison.Ordinal)
-                    ? " → Bộ điều khiển robot đang ở trạng thái LỖI (alarm) nên không nhận lệnh. Xem mã lỗi trên teach pendant / RT ToolBox, " +
-                      "xử lý nguyên nhân (va chạm, vượt giới hạn, dừng khẩn, servo...), reset lỗi, bật servo rồi thử lại."
-                    : "";
+                string hint = NoteFailure(ex);
+                if (hint.Length == 0 && ex.Message.Contains("5600", StringComparison.Ordinal))
+                    hint = " → Bộ điều khiển robot đang ở trạng thái LỖI (alarm) nên không nhận lệnh. Xem mã lỗi trên teach pendant / RT ToolBox, " +
+                           "xử lý nguyên nhân (va chạm, vượt giới hạn, dừng khẩn, servo...), reset lỗi, bật servo rồi thử lại.";
                 return RobotReply.Fail($"Lệnh điều khiển robot lỗi: {ex.Message}{hint}");
             }
             finally { _lock.Release(); }
@@ -302,12 +302,18 @@ namespace Communication.Mitsubishi
                         foreach (string name in names)
                         {
                             try { LibReadPoint(name); found.Add(name); }
-                            catch (Exception ex) { lastError = ex.Message; }
+                            catch (Exception ex) when (!IsLinkFailure(ex)) { lastError = ex.Message; }   // đứt đường truyền thì dừng ngay, không thử tiếp
                         }
                     }, save: false);
-                    if (found.Count == 0) throw new IOException(lastError ?? "Không đọc được điểm nào từ chương trình " + _s.PointProgram);
+                    if (found.Count == 0) throw new InvalidOperationException(lastError ?? "Không đọc được điểm nào từ chương trình " + _s.PointProgram);
                     return (IReadOnlyList<string>)found;
                 }, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                string hint = NoteFailure(ex);
+                if (hint.Length > 0) throw new InvalidOperationException(ex.Message + hint, ex);
+                throw;
             }
             finally { _lock.Release(); }
         }
@@ -331,7 +337,7 @@ namespace Communication.Mitsubishi
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return RobotPointReply.Fail($"Đọc điểm {name} lỗi: {ex.Message}");
+                return RobotPointReply.Fail($"Đọc điểm {name} lỗi: {ex.Message}{NoteFailure(ex)}");
             }
             finally { _lock.Release(); }
         }
@@ -367,7 +373,7 @@ namespace Communication.Mitsubishi
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return RobotReply.Fail($"Ghi điểm {name} lỗi: {ex.Message}");
+                return RobotReply.Fail($"Ghi điểm {name} lỗi: {ex.Message}{NoteFailure(ex)}");
             }
             finally { _lock.Release(); }
         }
@@ -511,6 +517,7 @@ namespace Communication.Mitsubishi
             // Hàm dựng: (host, port, số robot). Open(name): name là tên phiên tùy ý (chữ + số), KHÔNG phải tên robot.
             var robot = new MelfaRobot(_s.Ip, _s.Port, _s.RobotNo);
             robot.Connect();
+            ApplyIoTimeout(robot);            // thư viện đọc không có timeout: robot không trả lời là treo vô hạn
             robot.Open(string.IsNullOrWhiteSpace(_s.ClientName) ? "VisionApp" : _s.ClientName.Trim());
             if (_s.TakeControlOnConnect || _s.EnableOnConnect)
             {
@@ -614,12 +621,62 @@ namespace Communication.Mitsubishi
             catch (System.Reflection.TargetInvocationException ex) { return "(lỗi) " + (ex.InnerException?.Message ?? ex.Message); }
         }
 
+        /// <summary>Thời gian chờ tối đa cho mỗi lệnh gửi / nhận robot. Quá hạn = coi như robot không trả lời.</summary>
+        private const int IoTimeoutMs = 8000;
+
+        /// <summary>
+        /// MelfaRobot.DoCommandInternal đọc bằng NetworkStream.Read không timeout và giữ lock(this): robot không trả lời thì mọi lệnh
+        /// (kể cả Disconnect) đứng mãi. Đặt ReadTimeout/WriteTimeout trên luồng riêng tư của thư viện để lệnh quá hạn ném IOException.
+        /// </summary>
+        private static void ApplyIoTimeout(MelfaRobot robot)
+        {
+            try
+            {
+                var field = typeof(MelfaRobot).GetField("_Stream",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (field?.GetValue(robot) is System.Net.Sockets.NetworkStream stream)
+                {
+                    stream.ReadTimeout = IoTimeoutMs;
+                    stream.WriteTimeout = IoTimeoutMs;
+                }
+            }
+            catch (Exception) { /* không đặt được thì chạy như cũ */ }
+        }
+
+        /// <summary>Lỗi đường truyền (quá hạn, đứt, đã đóng): kết nối với thư viện không còn dùng được.</summary>
+        private static bool IsLinkFailure(Exception ex)
+            => ex is System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException
+               || ex.InnerException is System.IO.IOException or System.Net.Sockets.SocketException;
+
+        /// <summary>
+        /// Nếu lỗi là lỗi đường truyền thì bỏ kết nối (để app báo mất kết nối và tự nối lại / bấm Kết nối lại được) và trả câu giải thích.
+        /// Lỗi khác (robot trả lời lỗi lệnh) thì giữ nguyên kết nối.
+        /// </summary>
+        private string NoteFailure(Exception ex)
+        {
+            if (!IsLinkFailure(ex)) return "";
+            _connected = false;
+            _hasControl = false;
+            var robot = _robot as MelfaRobot;
+            _robot = null;
+            if (robot != null) CloseInBackground(robot);
+            return $" → Robot không trả lời trong {IoTimeoutMs / 1000} giây hoặc đứt kết nối: đã ngắt kết nối với robot, hãy kiểm tra robot (alarm, chương trình đang chạy, mạng) rồi Kết nối lại.";
+        }
+
+        private static void CloseInBackground(MelfaRobot r)
+        {
+            var task = Task.Run(() =>
+            {
+                try { r.Close(); } catch { }
+                try { r.Disconnect(); } catch { }
+            });
+            try { task.Wait(2000); } catch { }          // chờ tối đa 2 giây: không treo giao diện nếu robot im lặng
+        }
+
         private void LibClose()
         {
             if (_robot is not MelfaRobot r) return;
-            try { r.Close(); } catch { }
-            try { r.Disconnect(); } catch { }
-            try { (r as IDisposable)?.Dispose(); } catch { }
+            CloseInBackground(r);
         }
     }
 }

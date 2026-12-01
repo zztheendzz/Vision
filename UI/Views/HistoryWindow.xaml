@@ -34,6 +34,7 @@
                 <ComboBoxItem Content="REPAIR" />
             </ComboBox>
             <Button Content="Tìm" Click="Search_Click" Padding="14,3" IsDefault="True" />
+            <Button Content="Đổi mật khẩu..." Click="ChangePassword_Click" Padding="12,3" Margin="24,0,0,0" />
         </WrapPanel>
 
         <DataGrid Grid.Row="1" x:Name="CodesGrid" AutoGenerateColumns="False" IsReadOnly="True"

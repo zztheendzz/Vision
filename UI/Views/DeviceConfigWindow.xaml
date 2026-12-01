@@ -203,10 +203,8 @@
                                                                     </ComboBox>
                                                                 </Grid>
 
-                                                                <local:FieldsEditor Fields="{Binding Fields}" />
-
                                                                 <!-- Camera: quét danh sách để chọn thiết bị -->
-                                                                <StackPanel Orientation="Horizontal" Margin="190,10,0,0"
+                                                                <StackPanel Orientation="Horizontal" Margin="190,0,0,10"
                                                                         Visibility="{Binding IsCamera, Converter={StaticResource BoolToVis}}">
                                                                     <Button Content="Quét camera" Style="{StaticResource OutlineButton}"
                                                                         Command="{Binding ScanCamerasCommand}" />
@@ -214,6 +212,8 @@
                                                                           ItemsSource="{Binding FoundCameras}" DisplayMemberPath="Display"
                                                                           SelectedItem="{Binding SelectedFound, Mode=TwoWay}" />
                                                                 </StackPanel>
+
+                                                                <local:FieldsEditor Fields="{Binding EditorFields}" />
                                                             </StackPanel>
                                                         </TabItem>
 
