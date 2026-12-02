@@ -39,8 +39,8 @@ namespace UI.ViewModels.ROI
         public RoiGeometry? ProcessedRoi => OnProcessed ? Current : null;
         public string? OriginalErase => EraseAreas;                       // vùng xóa nhập tay: luôn ở khung Ảnh gốc
 
-        /// <summary>Vùng xóa vẽ tay (SketchErase): chỉ hiện ở khung Ảnh xử lý ngay sau "Xem mẫu"; học mẫu xong thì ẩn.</summary>
-        public string? ProcessedSketch => PreviewActive ? SketchAreas : null;
+        /// <summary>Vùng xóa vẽ tay (SketchErase): luôn hiện ở khung Ảnh xử lý (và tô mờ ở Ảnh gốc) khi node có tham số này.</summary>
+        public string? ProcessedSketch => SketchAreas;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(ProcessedSketch))]
@@ -48,7 +48,11 @@ namespace UI.ViewModels.ROI
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(ProcessedSketch))]
+        [NotifyPropertyChangedFor(nameof(OriginalSketchOverlay))]
         private string? _sketchAreas;
+
+        /// <summary>Các nét tẩy vẽ lên Ảnh gốc (chỉ xem, không sửa ở đó).</summary>
+        public string? OriginalSketchOverlay => SketchAreas;
 
         /// <summary>Vùng xóa viền của node đang chọn (chữ). null: node không có tham số EraseAreas.</summary>
         [ObservableProperty]
@@ -95,7 +99,7 @@ namespace UI.ViewModels.ROI
         private void AddSketchArea(string? area)
         {
             var node = _editor.SelectedNode?.Model;
-            if (node == null || _editor.IsLocked || SketchAreas == null || !PreviewActive) return;
+            if (node == null || _editor.IsLocked || SketchAreas == null) return;
 
             var parsed = ShapeEraseAreas.Parse(area, out _);
             if (parsed == null || parsed.Count != 1) return;

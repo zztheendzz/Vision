@@ -68,6 +68,17 @@ namespace UI.Views
             DependencyProperty.Register(nameof(EraseAreas), typeof(string), typeof(ImageViewerPanel),
                                         new PropertyMetadata(null, (d, _) => ((ImageViewerPanel)d).Render()));
 
+        public static readonly DependencyProperty OverlayAreasProperty =
+            DependencyProperty.Register(nameof(OverlayAreas), typeof(string), typeof(ImageViewerPanel),
+                                        new PropertyMetadata(null, (d, _) => ((ImageViewerPanel)d).Render()));
+
+        /// <summary>Vùng xóa chỉ để XEM (tô mờ màu cam), không sửa được ở khung này. Cùng cú pháp với EraseAreas.</summary>
+        public string? OverlayAreas
+        {
+            get { return (string?)GetValue(OverlayAreasProperty); }
+            set { SetValue(OverlayAreasProperty, value); }
+        }
+
         public static readonly DependencyProperty BrushModeProperty =
             DependencyProperty.Register(nameof(BrushMode), typeof(bool), typeof(ImageViewerPanel),
                                         new PropertyMetadata(false, (d, _) => ((ImageViewerPanel)d).UpdateEraseButtons()));
@@ -233,6 +244,7 @@ namespace UI.Views
                 }
 
                 DrawSavedEraseAreas(window);
+                DrawAreas(window, OverlayAreas);
             }
             catch (HalconException ex)
             {
@@ -249,18 +261,75 @@ namespace UI.Views
         // ================= XÓA VIỀN KHI HỌC MẪU =================
 
         /// <summary>Vẽ các vùng xóa đã lưu (màu đỏ) để thấy chỗ nào không lấy viền.</summary>
-        private void DrawSavedEraseAreas(HWindow window)
+        private void DrawSavedEraseAreas(HWindow window) => DrawAreas(window, EraseAreas);
+
+        /// <summary>Tô mờ các vùng xóa (màu cam, không dùng đỏ vì đỏ là Region nhận vào của FindShape) kèm viền đậm để dễ thấy.</summary>
+        private static void DrawAreas(HWindow window, string? text)
         {
-            var areas = ShapeEraseAreas.Parse(EraseAreas, out _);
+            var areas = ShapeEraseAreas.Parse(text, out _);
             if (areas == null || areas.Count == 0) return;
 
-            window.SetColor("orange");                       // không dùng đỏ: đỏ là màu Region nhận vào của FindShape
-            window.SetLineWidth(2);
             foreach (var a in areas)
             {
                 using var region = ShapeEraseAreas.MakeRegion(a);
+                FillOrange(window, region);
+            }
+        }
+
+        /// <summary>Tô một vùng màu cam mờ rồi viền cam đậm. Halcon cũ không hiểu màu có alpha thì tô cam đặc rồi viền.</summary>
+        private static void FillOrange(HWindow window, HRegion region)
+        {
+            try
+            {
+                window.SetDraw("fill");
+                try { window.SetColor("#ff8c0066"); }
+                catch (HalconException) { window.SetColor("orange"); }
                 window.DispObj(region);
             }
+            catch (HalconException) { }
+            window.SetDraw("margin");
+            window.SetColor("orange");
+            window.SetLineWidth(2);
+            window.DispObj(region);
+        }
+
+        /// <summary>Vẽ nét đang rê (chưa lưu) bằng đúng cách vẽ vùng đã lưu, để thấy ngay lúc rê chuột.</summary>
+        private void DrawStrokePreview(HWindow window)
+        {
+            if (_stroke == null || _stroke.Count == 0) return;
+            var rows = new double[_stroke.Count];
+            var cols = new double[_stroke.Count];
+            for (int i = 0; i < _stroke.Count; i++) { rows[i] = _stroke[i].Row; cols[i] = _stroke[i].Col; }
+            using var dots = new HRegion();
+            dots.GenRegionPoints(new HTuple(rows), new HTuple(cols));
+            using var region = dots.DilationCircle(Math.Max(0.5, _brushRadius));
+            FillOrange(window, region);
+        }
+
+        /// <summary>
+        /// Vẽ lại ảnh + viền + vùng tẩy + nét đang rê mà KHÔNG đụng tới hình ROI (nhẹ, dùng khi rê chuột).
+        /// Vẽ đè trực tiếp lên cửa sổ không được giữ lại khi cửa sổ vẽ lại, nên phải vẽ lại cả khung.
+        /// </summary>
+        private void RepaintForBrush()
+        {
+            if (!_ready || _window == null || Display?.Image == null) return;
+            try
+            {
+                var window = _window.HalconWindow;
+                window.ClearWindow();
+                window.DispObj(Display.Image);
+                window.SetDraw("margin");
+                window.SetLineWidth(2);
+                for (int i = 0; i < Display.Overlays.Count; i++)
+                {
+                    window.SetColor(OverlayColors[i % OverlayColors.Length]);
+                    window.DispObj(Display.Overlays[i]);
+                }
+                DrawSavedEraseAreas(window);
+                DrawAreas(window, OverlayAreas);
+                DrawStrokePreview(window);
+            }
+            catch (HalconException) { }
         }
 
         private void UpdateEraseButtons()
@@ -324,8 +393,7 @@ namespace UI.Views
         {
             if (!BrushOn || e.Button != System.Windows.Input.MouseButton.Left) return;
             _stroke = new List<(double, double)> { (e.Row, e.Column) };
-            DrawStamp(e.Row, e.Column);
-            DrawCursor(e.Row, e.Column);
+            RepaintForBrush();
         }
 
         private void BrushMove(HSmartWindowControlWPF.HMouseEventArgsWPF e)
@@ -337,11 +405,9 @@ namespace UI.Views
                 if (Math.Sqrt(Math.Pow(e.Row - last.Row, 2) + Math.Pow(e.Column - last.Col, 2)) >= Math.Max(1.0, _brushRadius / 2))
                 {
                     _stroke.Add((e.Row, e.Column));
-                    EraseCursor();
-                    DrawStamp(e.Row, e.Column);
+                    RepaintForBrush();
                 }
             }
-            DrawCursor(e.Row, e.Column);
         }
 
         private void BrushUp(HSmartWindowControlWPF.HMouseEventArgsWPF e)
@@ -407,23 +473,6 @@ namespace UI.Views
                     if (dr * dr + dc * dc <= limit) return true;
                 }
             return false;
-        }
-
-        /// <summary>Vẽ ngay dấu cọ của nét đang rê (màu cam), chưa lưu; thả chuột mới lưu.</summary>
-        private void DrawStamp(double row, double col)
-        {
-            if (_window == null) return;
-            try
-            {
-                var window = _window.HalconWindow;
-                window.SetDraw("fill");
-                window.SetColor("orange");
-                using var disc = new HRegion();
-                disc.GenCircle(row, col, _brushRadius);
-                window.DispObj(disc);
-                window.SetDraw("margin");
-            }
-            catch (HalconException) { }
         }
 
         // Không vẽ vòng tròn con trỏ: phiên bản Halcon này không có HWindow.SetInsert (chế độ xor). Cỡ cọ hiện ở thanh tiêu đề,

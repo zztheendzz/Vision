@@ -119,7 +119,13 @@
                         ToolTip="Chụp ảnh từ camera đang kết nối, chạy đồ thị rồi lưu kết quả (F6)" />
                 <Button Content="Học mẫu từ camera" Command="{Binding Run.TeachFromCameraCommand}" />
                 <Button Content="{Binding Run.AutoButtonText}" Command="{Binding Run.ToggleAutoCommand}"
-                        ToolTip="Chạy tự động mỗi khi PLC báo (bit yêu cầu chụp lên 1), rồi báo kết quả về PLC" />
+                        ToolTip="Chạy tự động rồi báo kết quả về PLC (bit xong / OK / NG / lỗi)" />
+                <ComboBox SelectedIndex="{Binding Run.AutoModeIndex}" Width="110" VerticalAlignment="Center" Margin="2,0,0,0"
+                          IsEnabled="{Binding Run.IsAutoModeEditable}"
+                          ToolTip="Chờ bit PLC: PLC bật bit yêu cầu chụp rồi mới chụp. Hardware: camera tự trigger, có ảnh về là chạy (PLC không cần bật bit yêu cầu)">
+                    <ComboBoxItem Content="Chờ bit PLC" />
+                    <ComboBoxItem Content="Hardware" />
+                </ComboBox>
                 <TextBlock Text="FOV:" VerticalAlignment="Center" Margin="8,0,4,0" />
                 <TextBox Text="{Binding Run.Fov, UpdateSourceTrigger=PropertyChanged}" Width="32" VerticalAlignment="Center"
                          ToolTip="Vị trí chụp khi chạy / học mẫu bằng tay. Đường dẫn mẫu có {FOV} sẽ thay bằng số này. Chạy tự động: lấy từ thanh ghi FOV của PLC." />
@@ -338,6 +344,7 @@
                 <views:ImageViewerPanel Grid.Row="0" Title="Ảnh gốc" Display="{Binding Run.Original}"
                                        Roi="{Binding Roi.OriginalRoi}" RoiChangedCommand="{Binding Roi.ApplyCommand}"
                                        EraseAreas="{Binding Roi.OriginalErase}" EraseCommand="{Binding Roi.AddEraseAreaCommand}"
+                                       OverlayAreas="{Binding Roi.OriginalSketchOverlay}"
                                        ClearEraseCommand="{Binding Roi.ClearEraseAreasCommand}" />
                 <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" />
                 <views:ImageViewerPanel Grid.Row="2" Title="Ảnh xử lý" Display="{Binding Run.Processed}"

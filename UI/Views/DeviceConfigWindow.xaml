@@ -281,6 +281,10 @@
                                                                         <Button Content="Chụp" Style="{StaticResource OutlineButton}"
                                                                             IsEnabled="{Binding IsConnected}"
                                                                             Command="{Binding SnapCommand}" />
+                                                                        <Button Content="Chụp Hardware" Style="{StaticResource OutlineButton}"
+                                                                            IsEnabled="{Binding IsConnected}"
+                                                                            ToolTip="Chuyển camera sang Hardware trigger và chờ tín hiệu ở line đã chọn; ảnh về hiện ở khung xem trước"
+                                                                            Command="{Binding SnapHardwareCommand}" />
                                                                     </StackPanel>
                                                                     <!-- Thông số ảnh / camera: chỉnh khi đang xem -->
                                                                     <StackPanel Margin="0,10,0,0" IsEnabled="{Binding IsConnected}">

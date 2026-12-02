@@ -1,4 +1,6 @@
-﻿using Communication.Drivers;
+﻿using Communication.Configuration;
+using Communication.Drivers;
+using HalconDotNet;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -15,6 +17,15 @@ namespace UI.Services
     /// PLC chỉ cần bật bit yêu cầu một lần và chờ Bit xong; không cần tự hạ bit yêu cầu. Bit nào để trống thì bỏ qua, nhưng phải có ít nhất một bit báo về.
     /// Chỉ dùng PLC đầu tiên đang kết nối. Vòng đọc chạy ở thread nền; hàm runCycle phải tự chuyển về UI thread nếu cần.
     /// </summary>
+    /// <summary>Cách bắt đầu một lượt chạy tự động.</summary>
+    public enum AutoTriggerMode
+    {
+        /// <summary>Chờ PLC bật bit yêu cầu chụp, rồi mới chụp.</summary>
+        PlcBit,
+        /// <summary>Camera chạy Hardware trigger: có ảnh về là chạy một lượt. PLC không đẩy bit yêu cầu.</summary>
+        Hardware
+    }
+
     public sealed class PlcAutoRunner : IDisposable
     {
         private const int MaxReadFailures = 5;
@@ -30,6 +41,12 @@ namespace UI.Services
         public event Action<string>? Stopped;
 
         public bool IsRunning { get; private set; }
+
+        /// <summary>Chế độ bắt đầu lượt. Đặt trước khi gọi Start.</summary>
+        public AutoTriggerMode TriggerMode { get; set; } = AutoTriggerMode.PlcBit;
+
+        /// <summary>Chế độ Hardware: chạy một lượt với ảnh đã chụp (khóa = tên camera). Bên nhận sở hữu và giải phóng ảnh.</summary>
+        public Func<int, Dictionary<string, HImage>, CancellationToken, Task<RunVerdict>>? RunFrameCycle { get; set; }
 
         public PlcAutoRunner(DeviceManager devices, Func<int, CancellationToken, Task<RunVerdict>> runCycle, Action<string> log)
         {
@@ -48,7 +65,9 @@ namespace UI.Services
 
             var (cfg, plc) = plcs[0];
             string trigger = cfg.GetString("CameraTrigger").Trim();
-            if (trigger.Length == 0) return $"Chưa đặt 'Bit PLC yêu cầu chụp' cho {cfg.Name}.";
+            bool hardware = TriggerMode == AutoTriggerMode.Hardware;
+            if (hardware && RunFrameCycle == null) return "Chưa gắn hàm chạy theo ảnh cho chế độ Hardware.";
+            if (!hardware && trigger.Length == 0) return $"Chưa đặt 'Bit PLC yêu cầu chụp' cho {cfg.Name}.";
 
             var bits = new Bits(cfg.GetString("DoneBit").Trim(), cfg.GetString("OkBit").Trim(),
                                 cfg.GetString("NgBit").Trim(), cfg.GetString("VisionErrBit").Trim());
@@ -61,6 +80,13 @@ namespace UI.Services
             _cts = new CancellationTokenSource();
             IsRunning = true;
             var ct = _cts.Token;
+            if (hardware)
+            {
+                var cams = _devices.ConnectedCameras();
+                _ = Task.Run(() => HardwareLoopAsync(plc, cfg.Name, cams, fovReg, bits, ct));
+                _log($"[tự động] Bật chế độ Hardware: chờ camera tự trigger" + (fovReg.Length > 0 ? $"; số FOV đọc từ {fovReg} khi có ảnh." : "."));
+                return null;
+            }
             _ = Task.Run(() => LoopAsync(plc, cfg.Name, trigger, fovReg, bits, pollMs, ct));
             _log($"[tự động] Bật. Chờ bit {trigger} của {cfg.Name} lên 1" + (fovReg.Length > 0 ? $"; số FOV đọc từ {fovReg}." : "."));
             return null;
@@ -151,6 +177,103 @@ namespace UI.Services
             finally
             {
                 // Dừng thì hạ các bit báo về PLC, để PLC không đọc nhầm kết quả cũ
+                try { await ClearAsync(plc, bits, CancellationToken.None); } catch { }
+                IsRunning = false;
+                _cts?.Dispose();
+                _cts = null;
+                if (stopReason != null) Stopped?.Invoke(stopReason);
+            }
+        }
+
+        // Chế độ Hardware: camera tự trigger, có khung về là chạy một lượt. Khung đến lúc đang bận bị bỏ (ghi log).
+        private async Task HardwareLoopAsync(IPlcDriver plc, string plcName,
+            IReadOnlyList<(DeviceConfig Config, Communication.Camera.HalconCamera Camera)> cams, string fovReg, Bits bits, CancellationToken ct)
+        {
+            string? stopReason = null;
+            try
+            {
+                await ClearAsync(plc, bits, ct);
+                if (cams.Count == 0) { stopReason = "Không có camera nào đang kết nối."; return; }
+
+                // Mỗi camera một vòng chờ riêng; lượt chạy tuần tự (busy) vì cùng đồ thị
+                var gate = new SemaphoreSlim(1, 1);
+                using var stopAll = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var tasks = cams.Select(c => Task.Run(async () =>
+                {
+                    while (!stopAll.IsCancellationRequested)
+                    {
+                        HImage img;
+                        try { img = await c.Camera.WaitNextFrameAsync(stopAll.Token); }
+                        catch (OperationCanceledException) { return; }
+                        catch (Exception ex)
+                        {
+                            stopReason ??= $"Camera {c.Config.Name} lỗi khi chờ ảnh: {ex.Message}";
+                            stopAll.Cancel();
+                            return;
+                        }
+
+                        if (!gate.Wait(0))
+                        {
+                            img.Dispose();
+                            _log($"[tự động] Bỏ ảnh của {c.Config.Name}: đang xử lý lượt trước.");
+                            continue;
+                        }
+                        try
+                        {
+                            int fov = -1;
+                            string? fovError = null;
+                            if (fovReg.Length > 0)
+                            {
+                                try { fov = await plc.ReadWordAsync(fovReg, stopAll.Token); }
+                                catch (Exception ex) when (ex is not OperationCanceledException) { fovError = $"Không đọc được thanh ghi FOV {fovReg}: {ex.Message}"; }
+                            }
+                            try { await ClearAsync(plc, bits, stopAll.Token); }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                img.Dispose();
+                                stopReason ??= $"Không xóa được bit kết quả của {plcName}: {ex.Message}";
+                                stopAll.Cancel();
+                                return;
+                            }
+
+                            _log($"[tự động] {c.Config.Name} có ảnh (hardware trigger)" + (fovReg.Length > 0 ? $", FOV {fov}" : ""));
+                            RunVerdict verdict;
+                            if (fovError != null)
+                            {
+                                img.Dispose();
+                                _log($"[tự động - LỖI] {fovError}");
+                                verdict = RunVerdict.Error;
+                            }
+                            else
+                            {
+                                var frames = new Dictionary<string, HImage> { [c.Config.Name] = img };
+                                try { verdict = await RunFrameCycle!(fov, frames, stopAll.Token); }
+                                catch (OperationCanceledException) { return; }
+                                catch (Exception ex)
+                                {
+                                    _log($"[tự động - LỖI] {ex.Message}");
+                                    verdict = RunVerdict.Error;
+                                }
+                            }
+
+                            try { await WriteResultAsync(plc, bits, verdict, stopAll.Token); }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                stopReason ??= $"Không ghi được kết quả về {plcName}: {ex.Message}";
+                                stopAll.Cancel();
+                                return;
+                            }
+                            _log($"[tự động] Đã báo {plcName}: {verdict}");
+                        }
+                        finally { gate.Release(); }
+                    }
+                })).ToArray();
+                await Task.WhenAll(tasks);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { stopReason = ex.Message; }
+            finally
+            {
                 try { await ClearAsync(plc, bits, CancellationToken.None); } catch { }
                 IsRunning = false;
                 _cts?.Dispose();

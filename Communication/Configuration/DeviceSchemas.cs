@@ -153,6 +153,7 @@ namespace Communication.Configuration
                     Txt("DeviceId", "Thiết bị", "default", "Kết nối", "Tên camera lấy từ nút Quét; \"default\" = camera đầu tiên"),
                     Choice("ColorSpace", "Không gian màu", "Mono", new[] { "Mono", "RGB" }, "Ảnh"),
                     Choice("Trigger", "Kiểu trigger", "Liên tục", new[] { "Liên tục", "Software", "Hardware" }, "Ảnh"),
+                    Choice("TriggerLine", "Line trigger phần cứng", "Line0", new[] { "Line0", "Line1", "Line2", "Line3" }, "Ảnh"),
                     Choice("PixelFormat", "Định dạng pixel", "Mono8", new[] { "Mono8", "Mono12", "BayerRG8", "RGB8" }, "Ảnh"),
                     Int("HeartbeatMs", "Heartbeat (ms)", 3000, 100, 600000, "GigE"),
                     Int("PacketSize", "Packet size (B)", 1500, 576, 16000, "GigE"),

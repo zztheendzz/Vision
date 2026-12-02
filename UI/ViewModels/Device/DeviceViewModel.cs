@@ -1586,6 +1586,7 @@ namespace UI.ViewModels.Device
             {
                 _camera.StopGrabbing();
                 IsLive = false;
+                RestoreTestTrigger();
                 Message = "Đã dừng xem trực tiếp";
                 return;
             }
@@ -1595,6 +1596,34 @@ namespace UI.ViewModels.Device
             Message = Config.GetString("Trigger") == "Liên tục"
                 ? "Đang xem trực tiếp"
                 : "Đang chờ trigger: bấm Chụp để lấy ảnh (Software) hoặc cấp tín hiệu (Hardware)";
+        }
+
+        // Thử chụp hardware: tạm chuyển camera sang Hardware (kể cả khi cấu hình đang Liên tục/Software); dừng xem thì trả về kiểu đã cấu hình
+        private bool _testTriggerChanged;
+
+        private void RestoreTestTrigger()
+        {
+            if (!_testTriggerChanged || _camera == null) return;
+            _testTriggerChanged = false;
+            if (_camera.IsConnected) _camera.SetTriggerMode(Config.GetString("Trigger"));
+        }
+
+        [RelayCommand]
+        private void SnapHardware()
+        {
+            if (_camera == null || !_camera.IsConnected) { Message = "Chưa kết nối camera"; return; }
+
+            if (IsLive) { _camera.StopGrabbing(); IsLive = false; }   // đang chụp thì camera khóa không cho đổi trigger
+
+            string cfgMode = Config.GetString("Trigger");
+            string cfgLine = Config.GetString("TriggerLine");
+            _camera.HardwareLine = string.IsNullOrWhiteSpace(cfgLine) ? "Line0" : cfgLine.Trim();   // line vừa đổi trong cài đặt
+            if (!_camera.SetTriggerMode("Hardware")) { Message = "Không bật được Hardware trigger: " + _camera.LastError; return; }
+            _testTriggerChanged = _testTriggerChanged || cfgMode != "Hardware";
+
+            _camera.StartGrabbing();
+            IsLive = true;
+            Message = $"Đang chờ tín hiệu trigger phần cứng trên {_camera.HardwareLine}: cấp tín hiệu để chụp. Bấm Dừng xem để thoát.";
         }
 
         [RelayCommand]

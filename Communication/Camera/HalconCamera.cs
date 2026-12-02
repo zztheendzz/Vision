@@ -121,6 +121,7 @@ namespace Communication.Camera
             ExposureUs = d.GetDouble("Exposure", 5000),
             Gain = d.GetDouble("Gain", 0),
             TriggerMode = d.GetString("Trigger"),
+            HardwareLine = string.IsNullOrWhiteSpace(d.GetString("TriggerLine")) ? "Line0" : d.GetString("TriggerLine").Trim(),
             GammaRaw = ParseOptional(d.GetString("CamGamma")),
             ContrastRaw = ParseOptional(d.GetString("CamContrast")),
             FrameRate = ParseOptional(d.GetString("CamFrameRate"))
@@ -144,6 +145,9 @@ namespace Communication.Camera
         /// <summary>"Liên tục" (TriggerMode Off, camera đã chạy ổn ở dự án cũ), "Software" hoặc "Hardware".</summary>
         public string TriggerMode { get; set; } = "Liên tục";
         public string HardwareLine { get; set; } = "Line0";
+
+        // Nguồn trigger đã áp xuống camera lần gần nhất
+        private string _appliedSource = "";
 
         /// <summary>Ghi chú sau khi nối: tham số nào không áp dụng được (nối vẫn thành công).</summary>
         public string Warnings { get; private set; } = string.Empty;
@@ -656,14 +660,26 @@ namespace Communication.Camera
                     try
                     {
                         if (useTrigger)
-                            TrySet("TriggerSource", isSoftwareTrigger ? "Software" : hardwareLine);
+                        {
+                            string wantedSource = isSoftwareTrigger ? "Software" : hardwareLine;
+                            HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerSource", wantedSource);
+                            string actualSource = ReadParam("TriggerSource").Trim('"');
+                            if (!string.Equals(actualSource, wantedSource, StringComparison.OrdinalIgnoreCase))
+                            {
+                                LastError = $"TriggerSource yêu cầu '{wantedSource}' nhưng camera trả về '{actualSource}'. " +
+                                            $"Giá trị hợp lệ: {ReadParam("TriggerSource_values")}";
+                                OnError?.Invoke(this, LastError);
+                                return false;
+                            }
+                            _appliedSource = wantedSource;
+                        }
 
                         HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerMode", wanted);
                     }
                     catch (HalconException ex)
                     {
-                        LastError = $"Set TriggerMode='{wanted}' lỗi: {ex.Message}. " +
-                                    $"Giá trị hợp lệ: {ReadParam("TriggerMode_values")}";
+                        LastError = $"Set Trigger ('{wanted}', nguồn '{(isSoftwareTrigger ? "Software" : hardwareLine)}') lỗi: {ex.Message}. " +
+                                    $"Giá trị hợp lệ: TriggerMode {ReadParam("TriggerMode_values")}, TriggerSource {ReadParam("TriggerSource_values")}";
                         OnError?.Invoke(this, LastError);
                         return false;
                     }
@@ -696,7 +712,9 @@ namespace Communication.Camera
         /// </summary>
         public bool SetTriggerMode(string mode)
         {
-            if (string.Equals(TriggerMode, mode, StringComparison.Ordinal)) return true;
+            // Đúng kiểu và (với Hardware) đúng line đã áp xuống camera thì không làm gì
+            if (string.Equals(TriggerMode, mode, StringComparison.Ordinal) &&
+                (mode != "Hardware" || string.Equals(_appliedSource, HardwareLine, StringComparison.OrdinalIgnoreCase))) return true;
             bool ok = mode switch
             {
                 "Software" => ConfigureTrigger(true, true, HardwareLine),
@@ -770,6 +788,44 @@ namespace Communication.Camera
             catch
             {
                 if (tcs.Task.IsCompletedSuccessfully) tcs.Task.Result.Dispose();   // ảnh về sát lúc lỗi: không rò rỉ
+                throw;
+            }
+            finally
+            {
+                OnImageGrabbed -= Handler;
+                if (startedHere) StopGrabbing();
+            }
+        }
+
+        /// <summary>
+        /// Chờ khung kế tiếp do camera tự chụp (Hardware trigger), KHÔNG giới hạn thời gian; chỉ dừng khi ct bị hủy.
+        /// Không gửi lệnh trigger nào. Người gọi sở hữu ảnh trả về.
+        /// </summary>
+        public async Task<HImage> WaitNextFrameAsync(CancellationToken ct)
+        {
+            if (!IsConnected) throw new InvalidOperationException("Camera chưa kết nối.");
+
+            var tcs = new TaskCompletionSource<HImage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Handler(object? sender, HObject frame)
+            {
+                HImage img = null;
+                try { img = new HImage(frame); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+                finally { frame.Dispose(); }
+                if (img != null && !tcs.TrySetResult(img)) img.Dispose();
+            }
+
+            bool startedHere = !_isGrabbing;
+            OnImageGrabbed += Handler;
+            using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
+            try
+            {
+                if (startedHere) StartGrabbing();
+                return await tcs.Task.ConfigureAwait(false);
+            }
+            catch
+            {
+                if (tcs.Task.IsCompletedSuccessfully) tcs.Task.Result.Dispose();
                 throw;
             }
             finally

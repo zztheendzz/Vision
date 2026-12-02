@@ -217,7 +217,7 @@ namespace Vision.Tools.Locate
                         .Add("Reference", reference)
                         .Add("Score", score);
                     preview.Values["Contours"] = contours.ToString();
-                    if (context.NeedDisplay) preview.AddDisplay(ContourAt(model, reference));
+                    if (context.NeedDisplay) AddTeachDisplay(preview, model, reference, roi, region);
                     model.Dispose();
                     return preview;
                 }
@@ -242,8 +242,27 @@ namespace Vision.Tools.Locate
                 .Add("Reference", reference)
                 .Add("Score", score);
             result.Values["Reference"] = reference.ToString();
-            if (context.NeedDisplay) result.AddDisplay(ContourAt(model, reference));
+            if (context.NeedDisplay) AddTeachDisplay(result, model, reference, roi, region);
             return result;
+        }
+
+        /// <summary>
+        /// Hiển thị khi xem mẫu / học mẫu: viền mẫu (xanh lá, PHẢI đứng đầu: cọ tẩy "cả đường viền" lấy phần tử đầu), vùng học = ROI trừ vùng xóa (vàng),
+        /// và Region nối vào nếu có (đỏ, là vùng sẽ tìm sau này; học mẫu không dùng vùng này).
+        /// </summary>
+        private static void AddTeachDisplay(VisionToolResult result, HShapeModel model, Pose2D reference, HRegion trainRegion, HRegion? searchRegion)
+        {
+            result.AddDisplay(ContourAt(model, reference));
+            // Vị trí cố định để màu không đổi: [1] = Region nối vào (đỏ; rỗng nếu không nối), [2] = vùng học (vàng)
+            if (searchRegion != null && searchRegion.IsInitialized())
+                result.AddDisplay(searchRegion.CopyObj(1, -1));
+            else
+            {
+                var empty = new HRegion();
+                empty.GenEmptyRegion();
+                result.AddDisplay(empty);
+            }
+            result.AddDisplay(trainRegion.CopyObj(1, -1));
         }
 
         // ================= TÌM =================

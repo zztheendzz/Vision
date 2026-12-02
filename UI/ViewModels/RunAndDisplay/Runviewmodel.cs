@@ -57,6 +57,7 @@ namespace UI.ViewModels.RunAndDisplay
         /// <summary>Đang chạy tự động theo tín hiệu PLC.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(AutoButtonText))]
+        [NotifyPropertyChangedFor(nameof(IsAutoModeEditable))]
         [NotifyCanExecuteChangedFor(nameof(RunOnceCommand))]
         [NotifyCanExecuteChangedFor(nameof(RunFromCameraCommand))]
         [NotifyCanExecuteChangedFor(nameof(TeachFromCameraCommand))]
@@ -64,7 +65,16 @@ namespace UI.ViewModels.RunAndDisplay
         [NotifyCanExecuteChangedFor(nameof(PreviewModelCommand))]
         private bool _isAuto;
 
-        public string AutoButtonText => IsAuto ? "\u25A0 Dừng tự động" : "\u25B6 Tự động (PLC)";
+        public string AutoButtonText => IsAuto ? "\u25A0 Dừng tự động" : "\u25B6 Tự động";
+
+        /// <summary>Cách bắt đầu một lượt tự động: 0 = chờ bit PLC yêu cầu chụp, 1 = Hardware (camera tự trigger, có ảnh là chạy).</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsAutoHardware))]
+        private int _autoModeIndex;
+
+        public bool IsAutoModeEditable => !IsAuto;
+
+        public bool IsAutoHardware => AutoModeIndex == 1;
 
         private PlcAutoRunner? _auto;
         private FixtureHandshakeRunner? _fixtureHs;
@@ -571,7 +581,7 @@ namespace UI.ViewModels.RunAndDisplay
 
             if (_auto == null)
             {
-                _auto = new PlcAutoRunner(_devices, RunAutoCycleAsync, PostLog);
+                _auto = new PlcAutoRunner(_devices, RunAutoCycleAsync, PostLog) { RunFrameCycle = RunAutoFrameCycleAsync };
                 _auto.Stopped += reason => _ui.Post(_ =>
                 {
                     if (!IsAuto) return;
@@ -580,6 +590,7 @@ namespace UI.ViewModels.RunAndDisplay
                 }, null);
             }
 
+            _auto.TriggerMode = IsAutoHardware ? AutoTriggerMode.Hardware : AutoTriggerMode.PlcBit;
             string? error = _auto.Start();
             if (error != null)
             {
@@ -601,8 +612,10 @@ namespace UI.ViewModels.RunAndDisplay
 
             IsAuto = true;
             _editor.IsLocked = true;
-            StatusText = $"Tự động ({ModeName(Mode)}): đang chờ tín hiệu PLC";
-            AppendLog($"--- Bật chạy tự động {DateTime.Now:HH:mm:ss} ({ModeName(Mode)}) ---");
+            StatusText = IsAutoHardware
+                ? $"Tự động ({ModeName(Mode)}): đang chờ camera hardware trigger"
+                : $"Tự động ({ModeName(Mode)}): đang chờ tín hiệu PLC";
+            AppendLog($"--- Bật chạy tự động {DateTime.Now:HH:mm:ss} ({ModeName(Mode)}, {(IsAutoHardware ? "Hardware" : "chờ bit PLC")}) ---");
         }
 
         private FixtureHandshakeRunner CreateFixtureHandshake(DeviceConfigViewModel root)
@@ -634,6 +647,16 @@ namespace UI.ViewModels.RunAndDisplay
             var dispatcher = System.Windows.Application.Current.Dispatcher;
             var verdict = await await dispatcher.InvokeAsync(() => RunCoreAsync(Mode, GrabFromCamerasAsync, interactive: false, fov: fov));
             return verdict ?? RunVerdict.Error;     // không chạy được hoặc bị dừng giữa chừng: báo lỗi cho PLC
+        }
+
+        /// <summary>Chế độ Hardware: camera đã trigger, ảnh có sẵn; chạy đồ thị với ảnh đó (RunCore sở hữu và giải phóng ảnh).</summary>
+        private async Task<RunVerdict> RunAutoFrameCycleAsync(int fov, Dictionary<string, HImage> frames, CancellationToken ct)
+        {
+            var dispatcher = System.Windows.Application.Current.Dispatcher;
+            RunVerdict? verdict;
+            try { verdict = await await dispatcher.InvokeAsync(() => RunCoreAsync(Mode, _ => Task.FromResult(frames), interactive: false, fov: fov)); }
+            catch { foreach (var i in frames.Values) i.Dispose(); throw; }
+            return verdict ?? RunVerdict.Error;
         }
 
         private static string ModeName(RunMode mode) => mode switch

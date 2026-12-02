@@ -183,9 +183,9 @@ namespace UI.ViewModels.RunAndDisplay
         [ObservableProperty] private int _countY = 3;
         [ObservableProperty] private double _stepMm = 5;
         /// <summary>Các góc xoay (kiểm tra dấu góc VÀ calib xoay: tìm khoảng cách mốc tới trục xoay robot), cách nhau bằng dấu phẩy, dùng dấu chấm thập phân. Để trống = bỏ qua.</summary>
-        [ObservableProperty] private string _rotationsText = "-15, -7.5, 7.5, 15";
+        [ObservableProperty] private string _rotationsText = "-3, -1.5, 1.5, 3";
         [ObservableProperty] private int _calSpeedPercent = 10;
-        [ObservableProperty] private int _calSettleMs = 800;
+        [ObservableProperty] private int _calSettleMs = 1000;
         [ObservableProperty] private double _maxRmsMm = 0.3;
         [ObservableProperty] private int _minValidPoints = 6;
         /// <summary>Sai số lớn nhất của một điểm lưới (mm). 0 = không kiểm tra. Vượt thì không lưu và báo lại.</summary>
