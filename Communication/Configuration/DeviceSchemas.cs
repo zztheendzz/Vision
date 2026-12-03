@@ -228,6 +228,8 @@ namespace Communication.Configuration
                     Addr("OkBit", "Bit kết quả OK (báo PLC)", "M301"),
                     Addr("NgBit", "Bit kết quả NG (báo PLC)", "M302"),
                     Addr("VisionErrBit", "Bit lỗi vision (báo PLC)", "M303"),
+                    Addr("QrOkBit", "Bit đọc mã QR được (báo PLC)", "M304"),
+                    Addr("QrFailBit", "Bit đọc mã QR KHÔNG được (báo PLC)", "M306"),
                     Addr("FovReg", "Thanh ghi FOV", "D600"),
                     Addr("RunBit", "Bit chạy", "L1000"),
                     Addr("RobotLostBit", "Bit báo mất kết nối robot (1 = mất)", ""),

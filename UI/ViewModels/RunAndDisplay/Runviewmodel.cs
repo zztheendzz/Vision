@@ -2,6 +2,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HalconDotNet;
+using Microsoft.VisualBasic;
 using Nodify;
 using System;
 using System.Collections.Generic;
@@ -20,6 +21,8 @@ using Vision.Graph;
 using Vision.Runtime;
 using Vision.Services;
 using Vision.Tools.Bases;
+
+
 
 namespace UI.ViewModels.RunAndDisplay
 {
@@ -77,6 +80,7 @@ namespace UI.ViewModels.RunAndDisplay
         public bool IsAutoHardware => AutoModeIndex == 1;
 
         private PlcAutoRunner? _auto;
+        private QrState _lastQr;     // kết quả đọc mã của lượt vừa chạy
         private FixtureHandshakeRunner? _fixtureHs;
 
         /// <summary>Cấu hình khuôn test; đặt thì chạy tự động còn chạy thêm bắt tay robot–khuôn (bit M739 / M740).</summary>
@@ -320,7 +324,7 @@ namespace UI.ViewModels.RunAndDisplay
         /// interactive=false (chạy tự động): không hiện hộp thoại báo lỗi, chỉ ghi log và trạng thái.
         /// </summary>
         private async Task<RunVerdict?> RunCoreAsync(
-            RunMode mode, Func<CancellationToken, Task<Dictionary<string, HImage>>>? imageSource = null, bool interactive = true, int? fov = null, bool previewOnly = false, Guid? targetNode = null)
+            RunMode mode, Func<CancellationToken, Task<Dictionary<string, HImage>>>? imageSource = null, bool interactive = true, int? fov = null, bool previewOnly = false, Guid? targetNode = null, bool imageIsTriggered = false)
         {
             var graph = _editor.Model;
             if (graph.Nodes.Count == 0)
@@ -366,7 +370,24 @@ namespace UI.ViewModels.RunAndDisplay
                 var present = _editor.Model.Nodes.Select(x => x.Id).ToHashSet();
                 foreach (var n in entry.Nodes.Where(n => !present.Contains(n.NodeId)))
                     AppendLog($"[FOV {entry.Fov} - CẢNH BÁO] Node '{n.Label}' trong bảng FOV không còn trong recipe này, bỏ qua dòng đó.");
-                if (imageSource != null)
+                if (imageSource != null && imageIsTriggered)
+                {
+                    // Hardware trigger: ảnh đã về sẵn, KHÔNG chụp lại; chỉ kiểm tra đúng camera mà bảng FOV gán cho FOV này
+                    var provided = imageSource;
+                    string expected = (entry.Camera ?? "").Trim();
+                    imageSource = async c =>
+                    {
+                        var frames = await provided(c);
+                        if (expected.Length > 0 && !frames.Keys.Any(k => string.Equals(k.Trim(), expected, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            string got = string.Join(", ", frames.Keys);
+                            foreach (var img in frames.Values) img.Dispose();
+                            throw new InvalidOperationException($"FOV {entry.Fov} gán camera '{expected}' nhưng ảnh trigger về từ '{got}'. Kiểm tra số FOV PLC ghi và dây trigger.");
+                        }
+                        return frames;
+                    };
+                }
+                else if (imageSource != null)
                     imageSource = c => GrabCamerasAsync(c, entry.Camera);
                 AppendLog($"[FOV {entry.Fov}] camera '{entry.Camera}', {entry.Nodes.Count} node có đường dẫn riêng");
             }
@@ -385,6 +406,7 @@ namespace UI.ViewModels.RunAndDisplay
             AppendLog($"--- {(previewOnly ? "Xem trước mẫu (không lưu)" : mode == RunMode.Teach ? "Học mẫu" : "Chạy")} {DateTime.Now:HH:mm:ss} ({ModeName(mode)}), FOV {options.Fov} ---");
             var sw = Stopwatch.StartNew();
             RunVerdict? verdict = null;
+            _lastQr = QrState.None;
 
             try
             {
@@ -420,6 +442,7 @@ namespace UI.ViewModels.RunAndDisplay
                 UpdateViewers();
                 if (previewOnly && bad == 0) SetPreviewActive(true);
                 verdict = CycleRecordBuilder.Evaluate(graph, run).Verdict;
+                _lastQr = CycleRecordBuilder.EvaluateQr(graph, run);
 
                 // Chạy thật: mọi mã QR đọc được ghi vào lịch sử; riêng lần chạy OK thì mã vào hàng đợi mã test (robot sắp gắp bỏ vào khuôn)
                 if (mode == RunMode.Live && targetNode == null && !previewOnly)
@@ -642,21 +665,22 @@ namespace UI.ViewModels.RunAndDisplay
         }
 
         /// <summary>Thread nền gọi khi PLC yêu cầu; chạy lượt ở UI thread (lượt chạm vào giao diện) và trả về kết luận.</summary>
-        private async Task<RunVerdict> RunAutoCycleAsync(int fov, CancellationToken ct)
+        private async Task<CycleOutcome> RunAutoCycleAsync(int fov, CancellationToken ct)
         {
             var dispatcher = System.Windows.Application.Current.Dispatcher;
             var verdict = await await dispatcher.InvokeAsync(() => RunCoreAsync(Mode, GrabFromCamerasAsync, interactive: false, fov: fov));
-            return verdict ?? RunVerdict.Error;     // không chạy được hoặc bị dừng giữa chừng: báo lỗi cho PLC
+            return verdict == null ? new CycleOutcome(RunVerdict.Error, QrState.None)    // không chạy được hoặc bị dừng giữa chừng: báo lỗi cho PLC
+                                   : new CycleOutcome(verdict.Value, _lastQr);
         }
 
         /// <summary>Chế độ Hardware: camera đã trigger, ảnh có sẵn; chạy đồ thị với ảnh đó (RunCore sở hữu và giải phóng ảnh).</summary>
-        private async Task<RunVerdict> RunAutoFrameCycleAsync(int fov, Dictionary<string, HImage> frames, CancellationToken ct)
+        private async Task<CycleOutcome> RunAutoFrameCycleAsync(int fov, Dictionary<string, HImage> frames, CancellationToken ct)
         {
             var dispatcher = System.Windows.Application.Current.Dispatcher;
             RunVerdict? verdict;
-            try { verdict = await await dispatcher.InvokeAsync(() => RunCoreAsync(Mode, _ => Task.FromResult(frames), interactive: false, fov: fov)); }
+            try { verdict = await await dispatcher.InvokeAsync(() => RunCoreAsync(Mode, _ => Task.FromResult(frames), interactive: false, fov: fov, imageIsTriggered: true)); }
             catch { foreach (var i in frames.Values) i.Dispose(); throw; }
-            return verdict ?? RunVerdict.Error;
+            return verdict == null ? new CycleOutcome(RunVerdict.Error, QrState.None) : new CycleOutcome(verdict.Value, _lastQr);
         }
 
         private static string ModeName(RunMode mode) => mode switch
@@ -790,3 +814,4 @@ namespace UI.ViewModels.RunAndDisplay
         }
     }
 }
+

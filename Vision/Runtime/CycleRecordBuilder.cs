@@ -11,8 +11,30 @@ namespace Vision.Runtime
     /// Đổi kết quả chạy đồ thị thành CycleRecord (kết luận Ok / Ng / Error + giá trị + dòng từng node).
     /// Dùng chung cho Runner và nơi chạy trên giao diện, để cùng một luật kết luận.
     /// </summary>
+    /// <summary>Kết quả đọc mã của một lượt (tách khỏi kết luận check lệch). None = đồ thị không có ReadCode đang chạy.</summary>
+    public enum QrState { None, Read, Failed }
+
     public static class CycleRecordBuilder
     {
+        /// <summary>
+        /// Mọi node ReadCode đang chạy (không nằm ngoài nhánh) đều đọc được mã → Read; có node không đọc được → Failed;
+        /// không có node ReadCode nào chạy → None.
+        /// </summary>
+        public static QrState EvaluateQr(VisionGraph graph, GraphRunResult run)
+        {
+            bool any = false, allRead = true;
+            foreach (var node in graph.Nodes.Where(n => n.ToolName == "ReadCode"))
+            {
+                if (!run.Nodes.TryGetValue(node.Id, out var nr) || nr.OffBranch) continue;
+                any = true;
+                bool read = nr.Status == NodeStatus.Ok && nr.Result != null &&
+                            nr.Result.Status != ResultStatus.NoResult &&
+                            nr.Result.Values.TryGetValue("Text", out var text) && !string.IsNullOrWhiteSpace(text);
+                if (!read) allRead = false;
+            }
+            return !any ? QrState.None : allRead ? QrState.Read : QrState.Failed;
+        }
+
         public static CycleRecord Build(
             VisionGraph graph, GraphRunResult run, long id, DateTime startedAt, long durationMs,
             RunMode mode, string? productCode = null, string? extraMessage = null)
@@ -38,7 +60,8 @@ namespace Vision.Runtime
                     return (RunVerdict.Error, $"{node.ToolName}: {nodeRun.Message}");
 
                 // Node chạy tốt nhưng không có kết quả (không thấy vật...): nhớ node đầu tiên
-                if (status == ResultStatus.NoResult && noResultMessage == null)
+                // (ReadCode không đọc được mã không làm NG cả lượt: kết quả đọc mã báo riêng bằng bit QR, xem EvaluateQr)
+                if (status == ResultStatus.NoResult && node.ToolName != "ReadCode" && noResultMessage == null)
                     noResultMessage = $"{node.ToolName}: {nodeRun.Message}";
             }
 
