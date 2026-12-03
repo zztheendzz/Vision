@@ -274,6 +274,10 @@ namespace UI.ViewModels.RunAndDisplay
         private async Task<Dictionary<string, HImage>> GrabCamerasAsync(CancellationToken ct, string? onlyCamera)
         {
             var cameras = _devices.ConnectedCameras();
+
+            if (cameras.Count == 0)
+                throw new InvalidOperationException(
+                    "Chưa có camera nào được kết nối. Mở Cấu hình kết nối, tab Camera, tick Bật rồi bấm Kết nối.");
             if (!string.IsNullOrWhiteSpace(onlyCamera))
             {
                 // Theo FOV: chỉ chụp đúng camera được gán
@@ -670,11 +674,11 @@ namespace UI.ViewModels.RunAndDisplay
         }
 
         /// <summary>[B8] Bắn từ luồng nền: chỉ chuyển về UI thread. IsAuto lấy từ đây, không gán tay chỗ khác.</summary>
-        private void OnCycleStateChanged(CycleState state) => _ui.Post(_ =>
+        private void OnCycleStateChanged(CycleState state) => _ui.Post((SendOrPostCallback)(_ =>
         {
-            IsAuto = state != CycleState.Stopped;
+            IsAuto = state != Machine.Cycle.CycleState.Stopped;
             if (!IsRunning) _editor.IsLocked = IsAuto;
-        }, null);
+        }), null);
 
         /// <summary>[B8] VisionCycle tự tắt vì lỗi (camera ngừng lấy ảnh, mất PLC...).</summary>
         private void OnCycleFaulted(string reason) => _ui.Post(async _ =>
