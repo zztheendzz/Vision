@@ -652,17 +652,25 @@ namespace Communication.Camera
                         return false;
                     }
 
-                    // Dừng tiến trình acquisition ở tầng HALCON trước khi đổi mode Trigger.
-                    // (Vì GrabImageAsync ngầm bật acquisition, khiến camera khóa TriggerMode không cho chỉnh sửa).
-                    TrySet("do_abort_grab", 1);      // luôn dừng acquisition trước khi đổi chế độ (cả khi chuyển về chạy liên tục)
+                    // Dừng acquisition ở tầng HALCON trước khi đổi trigger (đang acquire thì camera khóa các tham số trigger)
+                    TrySet("do_abort_grab", 1);
 
                     string wanted = useTrigger ? "On" : "Off";
                     try
                     {
+                        // 1. Chọn loại trigger "chụp 1 khung" (TriggerMode/Source là của selector này)
+                        SelectFrameTrigger();
+
+                        // 2. Mode TRƯỚC: Hik khóa TriggerSource khi TriggerMode = Off
+                        HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerMode", wanted);
+
                         if (useTrigger)
                         {
+                            // 3. Source SAU khi Mode = On
                             string wantedSource = isSoftwareTrigger ? "Software" : hardwareLine;
                             HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerSource", wantedSource);
+                            if (!isSoftwareTrigger) TrySet("TriggerActivation", "RisingEdge");   // không hỗ trợ thì bỏ qua
+
                             string actualSource = ReadParam("TriggerSource").Trim('"');
                             if (!string.Equals(actualSource, wantedSource, StringComparison.OrdinalIgnoreCase))
                             {
@@ -673,18 +681,17 @@ namespace Communication.Camera
                             }
                             _appliedSource = wantedSource;
                         }
-
-                        HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerMode", wanted);
                     }
                     catch (HalconException ex)
                     {
                         LastError = $"Set Trigger ('{wanted}', nguồn '{(isSoftwareTrigger ? "Software" : hardwareLine)}') lỗi: {ex.Message}. " +
-                                    $"Giá trị hợp lệ: TriggerMode {ReadParam("TriggerMode_values")}, TriggerSource {ReadParam("TriggerSource_values")}";
+                                    $"Selector {ReadParam("TriggerSelector")}, TriggerMode {ReadParam("TriggerMode_values")}, " +
+                                    $"TriggerSource {ReadParam("TriggerSource_values")}";
                         OnError?.Invoke(this, LastError);
                         return false;
                     }
 
-                    // Đọc lại giá trị thực tế từ phần cứng để xác thực
+                    // 4. Đọc lại TriggerMode thực tế để xác nhận
                     string actual = ReadParam("TriggerMode");
                     System.Diagnostics.Debug.WriteLine($"TriggerMode: yêu cầu {wanted}, thực tế {actual}");
 
@@ -698,14 +705,26 @@ namespace Communication.Camera
                 }
 
                 LastError = string.Empty;
-                return true;
+                return true;              // ← hai dòng này có lẽ đã bị xóa mất
             }
             finally
             {
                 if (wasGrabbing) StartGrabbing();
             }
         }
-
+        /// <summary>Chọn TriggerSelector chụp 1 khung. Camera không có selector (đời cũ) thì bỏ qua.</summary>
+        private void SelectFrameTrigger()
+        {
+            foreach (var selector in new[] { "FrameStart", "FrameBurstStart" })
+            {
+                try
+                {
+                    HOperatorSet.SetFramegrabberParam(_hAcqHandle, "TriggerSelector", selector);
+                    return;
+                }
+                catch (HalconException) { /* thử giá trị tiếp */ }
+            }
+        }
         /// <summary>
         /// Đổi kiểu trigger đang dùng ("Liên tục", "Software" hoặc "Hardware") rồi áp xuống camera. Đã đúng kiểu thì không làm gì.
         /// Thành công thì cập nhật <see cref="TriggerMode"/>; lỗi thì để nguyên và xem <see cref="LastError"/>.

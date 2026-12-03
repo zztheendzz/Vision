@@ -147,8 +147,8 @@ namespace Machine.Cycle
             Interlocked.Exchange(ref _dropped, 0);
             _accepting = true;      // [B6] từ đây mới nhận ảnh
             SetState(CycleState.Waiting);
-            _log($"[tự động] Bật. PLC {_settings.PlcName}, camera: {string.Join(", ", _cameras.Select(c => c.Name))}. Chờ hardware trigger.");
-            return null;
+            string lines = string.Join(", ", _cameras.Select(c => $"{c.Name}: {c.Camera.HardwareLine}"));
+            _log($"[tự động] Bật. PLC {_settings.PlcName}. Chờ hardware trigger – {lines}."); return null;
         }
 
         /// <summary>

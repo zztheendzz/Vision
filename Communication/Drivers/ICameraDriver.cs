@@ -16,7 +16,8 @@ namespace Communication.Drivers
         /// (kể cả khi bỏ ảnh đó), nếu không sẽ rò bộ nhớ Halcon.
         /// </summary>
         event EventHandler<HObject> OnImageGrabbed;
-
+        /// <summary>Chân đầu vào trên camera dùng cho hardware trigger (vd "Line0"). Mỗi camera một chân riêng.</summary>
+        string HardwareLine { get; }
         /// <summary>Acquisition đang chạy (vòng lấy ảnh đang chờ khung).</summary>
         bool IsGrabbing { get; }
 
