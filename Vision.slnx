@@ -5,6 +5,7 @@
   </Configurations>
   <Project Path="Communication/Communication.csproj" Id="44b279c6-c903-405e-b0b8-37a5157ae6eb" />
   <Project Path="History/History.csproj" Id="55ba6724-bccc-4685-93de-d86ac444b670" />
+  <Project Path="Machine/Machine.csproj" Id="da7e207c-4fef-4e46-9392-967f5f22b6aa" />
   <Project Path="MxBridge/MxBridge.csproj" Id="3d8fd233-e948-4e92-b403-fb0964e8043a">
     <Build Solution="Debug|Any CPU" Project="false" />
   </Project>

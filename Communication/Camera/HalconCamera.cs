@@ -14,7 +14,7 @@ namespace Communication.Camera
     /// Lớp quản lý Camera sử dụng giao thức GigE Vision thông qua HALCON .NET (`HalconDotNet`).
     /// Hỗ trợ kết nối, ngắt kết nối, chụp ảnh liên tục (Live view), cấu hình thông số và Trigger.
     /// </summary>
-    public sealed class HalconCamera : IDeviceLink
+    public sealed class HalconCamera : ICameraDriver
     {
         // Handle kết nối framegrabber của HALCON (đại diện cho camera đang mở)
         private HTuple _hAcqHandle = null;
