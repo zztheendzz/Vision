@@ -1,10 +1,13 @@
 using Communication.Camera;
-using Communication.Configuration;
-using Communication.Mitsubishi;
-using Communication.Simulated;
-using Communication.Transport;
+using Communication.Common.Config;
+using Communication.Common.Transport;
+using Communication.Plc.Mitsubishi;
+using Communication.Plc.Simulated;
+using Communication.Robot.Mitsubishi;
+using Communication.Robot.Simulated;
 
-namespace Communication.Drivers
+
+namespace Communication.Common
 {
     /// <summary>
     /// Chọn lớp kết nối theo loại và Chế độ của thiết bị.

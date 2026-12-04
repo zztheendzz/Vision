@@ -1,7 +1,8 @@
+using Communication.Common.Transport;
 using System.Text;
-using Communication.Transport;
 
-namespace Communication.Configuration
+
+namespace Communication.Common.Config
 {
     /// <summary>
     /// Toàn bộ cấu hình thiết bị: cài đặt chung theo loại + danh sách thiết bị.

@@ -1,10 +1,10 @@
-﻿using Communication.Configuration;
-using Communication.Devices;
+﻿
+using Communication.Common.Config;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Mitsubishi
+namespace Communication.Robot.Mitsubishi
 {
     /// <summary>Đọc cấu hình điểm của robot từ DeviceConfig (dùng chung cho robot thật và giả lập).</summary>
     public static class MitsubishiPointSettings

@@ -1,7 +1,10 @@
 using Communication.Camera;
-using Communication.Configuration;
+using Communication.Common.Config;
+using Communication.Plc;
+using Communication.Robot;
 
-namespace Communication.Drivers
+
+namespace Communication.Common
 {
     /// <summary>Giữ các kết nối đang mở, theo Id thiết bị. Đóng hết khi Dispose.</summary>
     public sealed class DeviceManager : IDisposable

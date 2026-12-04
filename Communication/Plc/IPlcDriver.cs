@@ -1,4 +1,6 @@
-namespace Communication.Drivers
+using Communication.Common;
+
+namespace Communication.Plc
 {
     public interface IPlcDriver : IDeviceLink
     {

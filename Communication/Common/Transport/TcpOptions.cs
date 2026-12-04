@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Communication.Transport
+namespace Communication.Common.Transport
 {
     public sealed record TcpOptions(
         string Host,

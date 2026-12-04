@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Communication.Plc
+namespace Machine.Signals
 {
 
     public enum SignalKind

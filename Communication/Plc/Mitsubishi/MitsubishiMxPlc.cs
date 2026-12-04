@@ -8,7 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace Communication.Mitsubishi
+namespace Communication.Plc.Mitsubishi
 {
 
     /// <summary>

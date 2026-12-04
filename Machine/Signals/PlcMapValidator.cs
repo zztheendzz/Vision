@@ -1,8 +1,9 @@
-﻿using System;
+﻿using Communication.Plc;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Plc
+namespace Machine.Signals
 {
     public enum IssueLevel { Error, Warning }
 

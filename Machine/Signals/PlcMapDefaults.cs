@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Plc
+namespace Machine.Signals
 {
     /// <summary>
     /// Bản đồ tín hiệu MẶC ĐỊNH, lấy đúng theo bảng địa chỉ của máy mẫu. Máy khác chỉ cần sửa địa chỉ trên giao diện rồi lưu.

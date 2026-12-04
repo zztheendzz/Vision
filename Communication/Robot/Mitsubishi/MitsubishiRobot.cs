@@ -1,11 +1,12 @@
-using Communication.Configuration;
-using Communication.Devices;
-using Communication.Drivers;
+
+using Communication.Common;
+using Communication.Common.Config;
+using Communication.Common.Transport;
 using Melfa.Robot;   // Melfa.Robot 0.1.22.6 (CHƯA kiểm chứng namespace / tên lớp: chỉnh trong phần "GỌI THƯ VIỆN" bên dưới)
 using System.Globalization;
 using System.IO;
 
-namespace Communication.Mitsubishi
+namespace Communication.Robot.Mitsubishi
 {
     /// <summary>
     /// Robot Mitsubishi MELFA qua Melfa.Robot (R-protocol; cổng Ethernet của bộ điều khiển đặt chế độ Server).
@@ -26,7 +27,7 @@ namespace Communication.Mitsubishi
         private object? _robot;
         private bool _connected;
         private volatile bool _hasControl;
-        private Communication.Transport.TcpTransport? _packet;      // đường gửi gói tin độ lệch (chế độ Packet)
+        private TcpTransport? _packet;      // đường gửi gói tin độ lệch (chế độ Packet)
 
         public MitsubishiRobot(Settings settings) => _s = settings;
 
@@ -481,7 +482,7 @@ namespace Communication.Mitsubishi
                 string? bad = OffsetPacket.Validate(ps.OffsetTemplate);
                 if (bad != null) { try { LibClose(); } catch { } _robot = null; throw new InvalidOperationException("Mẫu gói tin: " + bad); }
 
-                var tcp = new Communication.Transport.TcpTransport(new Communication.Transport.TcpOptions(
+                var tcp = new TcpTransport(new TcpOptions(
                     ps.Host, ps.Port, ps.ConnectTimeoutMs, Array.Empty<byte>(), Array.Empty<byte>(), System.Text.Encoding.Latin1));
                 try { await tcp.ConnectAsync(ct).ConfigureAwait(false); }
                 catch

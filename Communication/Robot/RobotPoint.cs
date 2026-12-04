@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Communication.Devices
+namespace Communication.Robot
 {
     /// <summary>Cách gửi kết quả đo cho robot.</summary>
     public enum RobotSendMode

@@ -1,4 +1,4 @@
-namespace Communication.Configuration
+namespace Communication.Common.Config
 {
     /// <summary>
     /// Cấu hình của MỘT thiết bị. Thuộc tính riêng của từng loại nằm trong Values (khóa → chữ);

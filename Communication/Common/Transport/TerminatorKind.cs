@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Configuration
+namespace Communication.Common.Transport
 {
    public  enum TerminatorKind
     {

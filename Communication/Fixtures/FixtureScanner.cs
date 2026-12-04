@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Communication.Common.Transport;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -150,7 +151,7 @@ namespace Communication.Fixtures
             var stream = client.GetStream();
             byte[] send = Encoding.ASCII.GetBytes(o.Command).Concat(o.TxTerminator).ToArray();
             await stream.WriteAsync(send, ct).ConfigureAwait(false);
-            Communication.Transport.RawTrace.Emit("Quét " + ip, "TX", send);
+            RawTrace.Emit("Quét " + ip, "TX", send);
 
             // Đọc tới khi hết dữ liệu trong 250 ms (hoặc hết TimeoutMs)
             var buffer = new List<byte>();
@@ -165,7 +166,7 @@ namespace Communication.Fixtures
                 try { n = await stream.ReadAsync(chunk, cts.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
                 if (n == 0) break;
-                Communication.Transport.RawTrace.Emit("Quét " + ip, "RX", chunk.AsSpan(0, n));
+               RawTrace.Emit("Quét " + ip, "RX", chunk.AsSpan(0, n));
                 buffer.AddRange(chunk.AsSpan(0, n).ToArray());
                 lines.AddRange(SplitLines(buffer, o.RxTerminator, flushRest: false));
             }
@@ -187,7 +188,7 @@ namespace Communication.Fixtures
                 try { await udp.SendAsync(send, send.Length, new IPEndPoint(t, o.Port)).ConfigureAwait(false); }
                 catch (SocketException) { }
             }
-            Communication.Transport.RawTrace.Emit("Quét UDP broadcast", "TX", send);
+            RawTrace.Emit("Quét UDP broadcast", "TX", send);
             progress?.Report($"Đã gửi broadcast '{o.Command}' tới cổng {o.Port} ({targets.Count} địa chỉ), chờ trả lời {o.TimeoutMs} ms...");
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -197,7 +198,7 @@ namespace Communication.Fixtures
                 while (true)
                 {
                     var r = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
-                    Communication.Transport.RawTrace.Emit("Quét UDP " + r.RemoteEndPoint, "RX", r.Buffer);
+                    RawTrace.Emit("Quét UDP " + r.RemoteEndPoint, "RX", r.Buffer);
                     var buf = r.Buffer.ToList();
                     foreach (string l in SplitLines(buf, o.RxTerminator, flushRest: true))
                         onLine(r.RemoteEndPoint.Address.ToString(), l);

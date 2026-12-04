@@ -1,10 +1,9 @@
-﻿using Communication.Devices;
-using Communication.Diagnostics;
+﻿using Communication.Common;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Drivers
+namespace Communication.Robot
 {
     /// <summary>Bọc một robot để ghi nhật ký giao tiếp: mỗi lệnh gửi cho robot và kết quả (nhận hay lỗi).</summary>
     public sealed class TracingRobotDriver : IRobotDriver

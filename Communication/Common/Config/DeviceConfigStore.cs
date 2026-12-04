@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Communication.Configuration
+namespace Communication.Common.Config
 {
     /// <summary>Đọc và lưu DeviceCatalog vào file JSON (mặc định trong thư mục AppData của người dùng).</summary>
     public class DeviceConfigStore

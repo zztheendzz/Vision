@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Drivers
+namespace Communication.Common
 {
     /// <summary>
     /// Thiết bị tự kiểm tra còn sống không. "Đã nối" chỉ là cờ trong chương trình: rút dây mạng hay tắt nguồn thì cờ vẫn đúng,

@@ -1,11 +1,11 @@
-﻿using Communication.Configuration;
+﻿using Communication.Common.Transport;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Communication.Drivers
+namespace Communication.Robot
 {
     /// <summary>
     /// Dựng gói tin độ lệch gửi cho robot từ mẫu do người dùng đặt.

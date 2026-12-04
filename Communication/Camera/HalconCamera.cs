@@ -1,13 +1,11 @@
-﻿using Communication.Configuration;
-using Communication.Drivers;
+﻿
+using Communication.Common.Config;
 using HalconDotNet;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Windows.Media.Animation;
-using MvCameraControl;
 namespace Communication.Camera
 {
     /// <summary>

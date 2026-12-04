@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Communication.Configuration
+namespace Communication.Common.Transport
 {
     /// <summary>
     /// Chữ có mã thoát: người dùng gõ \r \n \t \0 \\ hoặc \xHH (ví dụ \x03) và nhận ký tự thật.

@@ -1,6 +1,6 @@
-using Communication.Drivers;
 
-namespace Communication.Transport
+
+namespace Communication.Common.Transport
 {
     /// <summary>Đường truyền chữ có ký tự kết thúc (dùng cho Khuôn test và PC; PLC / Robot dùng thư viện Mitsubishi).</summary>
     public interface ITransport : IDeviceLink

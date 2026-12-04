@@ -1,10 +1,9 @@
-﻿using Communication.Drivers;
-using System;
+﻿
+using Communication.Plc;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Plc
-{
+namespace Machine.Signals { 
     public sealed record PlcOffsetResult(bool Success, string Message);
 
     /// <summary>

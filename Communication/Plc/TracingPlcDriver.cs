@@ -1,10 +1,11 @@
-﻿using Communication.Diagnostics;
+﻿
+using Communication.Common;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Drivers
+namespace Communication.Plc
 {
     /// <summary>
     /// Bọc một PLC để ghi nhật ký giao tiếp: mọi lần GHI đều được ghi; ĐỌC chỉ ghi lần đầu và khi giá trị đổi

@@ -1,6 +1,7 @@
-using Communication.Devices;
+using Communication.Common;
 
-namespace Communication.Drivers
+
+namespace Communication.Robot
 {
     /// <summary>Kết quả gửi lệnh: Accepted = lệnh đã gửi không lỗi (chưa chắc robot đã chạy xong).</summary>
     public sealed record RobotReply(bool Accepted, string Raw, string? Error = null)

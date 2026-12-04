@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Transport
+namespace Communication.Common.Transport
 {
     /// <summary>
     /// Vết byte thô gửi / nhận của khuôn test, để DEBUG xem khuôn thực sự gửi những ký tự gì (kể cả ký tự kết thúc).

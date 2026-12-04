@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Diagnostics
+namespace Communication.Common
 {
     /// <summary>
     /// Nhật ký giao tiếp chung: mọi lần app ghi / đọc PLC, gửi lệnh robot. Màn hình chính đăng ký <see cref="Entry"/> để hiển thị.

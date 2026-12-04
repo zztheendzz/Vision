@@ -1,9 +1,11 @@
-﻿using HalconDotNet;
+﻿
+using Communication.Common;
+using HalconDotNet;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Communication.Drivers
+namespace Communication.Camera
 {
     /// <summary>
     /// Những gì luồng máy (Machine) cần ở một camera. Không hơn.

@@ -1,4 +1,4 @@
-namespace Communication.Drivers
+namespace Communication.Common
 {
     /// <summary>Một kết nối tới thiết bị (PLC, robot, TCP...).</summary>
     public interface IDeviceLink : IDisposable

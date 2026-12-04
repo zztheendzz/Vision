@@ -1,8 +1,9 @@
+using Communication.Common.Transport;
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace Communication.Configuration
+namespace Communication.Common.Config
 {
     public enum FieldKind
     {

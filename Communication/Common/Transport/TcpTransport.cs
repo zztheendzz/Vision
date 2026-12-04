@@ -1,8 +1,8 @@
 using System.IO;
 using System.Net.Sockets;
-using Communication.Drivers;
 
-namespace Communication.Transport
+
+namespace Communication.Common.Transport
 {
     /// <summary>TCP client có tách khung theo ký tự kết thúc. Mỗi lúc chỉ một yêu cầu (SemaphoreSlim).</summary>
     public sealed class TcpTransport : ITransport, IProbeable

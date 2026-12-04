@@ -1,6 +1,6 @@
-using Communication.Drivers;
 
-namespace Communication.Simulated
+
+namespace Communication.Plc.Simulated
 {
     /// <summary>PLC giả lập trong bộ nhớ, dùng khi chưa có PLC thật hoặc khi kiểm thử.</summary>
     public sealed class SimulatedPlc : IPlcDriver

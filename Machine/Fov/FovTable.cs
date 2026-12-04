@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 
-namespace Communication.Fov
+namespace Machine.Fov
 {
     /// <summary>Đường dẫn riêng cho MỘT node (tìm bằng Id node trong recipe). Một FOV có thể có nhiều node, mỗi node file riêng.</summary>
     public class FovNodePath

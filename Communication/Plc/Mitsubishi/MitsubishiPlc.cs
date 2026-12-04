@@ -1,10 +1,12 @@
-using Communication.Configuration;
-using Communication.Drivers;
+
+using Communication.Common;
+using Communication.Common.Config;
+
 using HslCommunication.Core;               // IReadWriteNet
 using HslCommunication.Profinet.Melsec;
 using System.IO;    // MelsecMcNet, MelsecMcAsciiNet
 
-namespace Communication.Mitsubishi
+namespace Communication.Plc.Mitsubishi
 {
     /// <summary>
     /// PLC Mitsubishi (giao thức MC, Ethernet) qua HslCommunication 7.0.1.

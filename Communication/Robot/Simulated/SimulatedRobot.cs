@@ -1,10 +1,9 @@
-using Communication.Configuration;
-using Communication.Devices;
-using Communication.Drivers;
-using Communication.Mitsubishi;
+
+using Communication.Common.Config;
+using Communication.Robot.Mitsubishi;
 using System.Globalization;
 
-namespace Communication.Simulated
+namespace Communication.Robot.Simulated
 {
     /// <summary>Robot giả lập: nhận mọi lệnh, giữ vài điểm mẫu trong bộ nhớ và ghi lại lệnh cuối để xem.</summary>
     public sealed class SimulatedRobot : IRobotDriver

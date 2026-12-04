@@ -1,4 +1,4 @@
-namespace Communication.Configuration
+namespace Communication.Common.Config
 {
     /// <summary>Bộ thuộc tính của một loại thiết bị.</summary>
     public sealed class DeviceTypeSchema
