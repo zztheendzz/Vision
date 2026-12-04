@@ -1,9 +1,11 @@
-﻿using Communication.Devices;
+﻿using Communication.Common;
+using Communication.Devices;
 using Communication.Drivers;
 using Communication.Mitsubishi;
 using Communication.Plc;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Machine.Signals;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
@@ -500,7 +502,7 @@ namespace UI.ViewModels.RunAndDisplay
             var map = _plcMap?.Invoke();
             if (map == null) return (false, "Chưa có bản đồ tín hiệu PLC.");
 
-            var robotCfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled && MitsubishiPointSettings.Read(c).Mode == RobotSendMode.ViaPlc)
+            var robotCfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled )
                            ?? _devices.RobotConfigs.FirstOrDefault(c => c.Enabled);
 
             IPlcDriver? plc = null;

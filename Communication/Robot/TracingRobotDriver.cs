@@ -50,13 +50,6 @@ namespace Communication.Robot
         public Task<RobotReply> SetSpeedAsync(int percent, CancellationToken ct = default)
             => Trace($"tốc độ {percent}%", () => _inner.SetSpeedAsync(percent, ct));
 
-        public Task<RobotReply> SendOffsetAsync(double dxMm, double dyMm, double drzDeg, int cycleId, CancellationToken ct = default)
-            => Trace($"gửi độ bù dX {dxMm:0.###} dY {dyMm:0.###} dRz {drzDeg:0.###} (chu kỳ {cycleId})",
-                     () => _inner.SendOffsetAsync(dxMm, dyMm, drzDeg, cycleId, ct));
-
-        public Task<RobotReply> SendRejectAsync(int cycleId, CancellationToken ct = default)
-            => Trace($"báo NG (chu kỳ {cycleId})", () => _inner.SendRejectAsync(cycleId, ct));
-
         public Task<RobotReply> WritePointAsync(string name, RobotPoint point, CancellationToken ct = default)
             => Trace($"ghi điểm {name} = {point}", () => _inner.WritePointAsync(name, point, ct));
 

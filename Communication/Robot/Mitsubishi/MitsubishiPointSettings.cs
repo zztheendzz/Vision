@@ -11,14 +11,12 @@ namespace Communication.Robot.Mitsubishi
     {
         public static RobotPointSettings Read(DeviceConfig d)
         {
-            string mode = d.GetString("SendMode");
+
             string target = d.GetString("TargetPoint").Trim();
             string offsetPoint = d.GetString("OffsetPoint").Trim();
             string axis = d.GetString("RzAxis").Trim().ToUpperInvariant();
 
-            RobotSendMode sendMode = mode == DeviceSchemas.RobotSendPacket ? RobotSendMode.Packet
-                                   : mode == DeviceSchemas.RobotSendViaPlc ? RobotSendMode.ViaPlc
-                                   : RobotSendMode.OffsetViaPoint;
+
 
             string host = d.GetString("PacketHost").Trim();
             var packet = new RobotPacketSettings(
@@ -30,11 +28,8 @@ namespace Communication.Robot.Mitsubishi
                 d.GetDouble("PacketScale", 1));
 
             return new RobotPointSettings(
-                sendMode,
                 target,
-                offsetPoint.Length == 0 ? "P_VOFS" : offsetPoint,
-                axis is "A" or "B" ? axis[0] : 'C',
-                packet);
+                axis is "A" or "B" ? axis[0] : 'C');
         }
     }
 }

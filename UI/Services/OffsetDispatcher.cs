@@ -1,8 +1,7 @@
-﻿using Communication.Configuration;
-using Communication.Devices;
-using Communication.Drivers;
-using Communication.Mitsubishi;
+﻿using Communication.Common;
 using Communication.Plc;
+using Communication.Robot.Mitsubishi;
+using Machine.Signals;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -90,15 +89,7 @@ namespace UI.Services
             {
                 var settings = robot.PointSettings;
                 var convention = ReadConvention(placeNode);
-
-                // Điểm trung gian và gói tin: gửi độ lệch, robot tự cộng
-                var reply = await robot.SendOffsetAsync(offset.Dx, offset.Dy, offset.Drz, (int)id, cancellationToken);
-                string convNote = convention == PlaceOffsetConvention.Additive
-                    ? ""
-                    : $" Lưu ý: node đang dùng quy ước {convention}, chương trình robot phải tự áp độ bù theo quy ước đó.";
-                string where = settings.Mode == RobotSendMode.Packet
-                    ? "bằng gói tin"
-                    : $"vào điểm trung gian {settings.OffsetPoint}";
+              
                 return reply.Accepted
                     ? new DispatchResult(true, true,
                         $"Đã gửi độ bù {offset} {where} cho {robotCfg.Name} (#{id}): {reply.Raw}{note}.{convNote}")

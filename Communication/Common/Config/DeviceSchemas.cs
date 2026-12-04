@@ -50,8 +50,7 @@ namespace Communication.Common.Config
         public const string RobotSendOffset = "Gửi độ lệch (điểm trung gian)";
         /// <summary>Đã bỏ chế độ ghi đè điểm. Giữ hằng số để file cấu hình cũ còn giá trị này được chuyển về RobotSendOffset (DeviceCatalog.Repair).</summary>
         public const string RobotSendOverwrite = "Ghi đè điểm đã tính";
-        /// <summary>Robot: gửi gói tin chữ (mẫu tùy chọn) chứa độ lệch qua TCP tới chương trình robot.</summary>
-        public const string RobotSendPacket = "Gửi gói tin độ lệch (TCP)";
+
         /// <summary>Robot: ghi độ bù vào thanh ghi Calib X, Y, Z, R của PLC (địa chỉ ở Bản đồ tín hiệu PLC); PLC chuyển cho robot.</summary>
         public const string RobotSendViaPlc = "Qua PLC (ghi thanh ghi Calib X, Y, Z, R)";
 
@@ -136,8 +135,6 @@ namespace Communication.Common.Config
         private static FieldDef Term(string key, string label, string def = @"\r\n")
             => new(key, label, FieldKind.Terminator, def, "Ký tự kết thúc", Hint: @"Gõ \r \n \t \0 hoặc \xHH");
 
-        /// <summary>Làm ô chỉ hiện khi Chế độ = Mitsubishi (các thông số nối thật).</summary>
-        private static FieldDef WhenSend(string mode, FieldDef f) => f with { ShowWhenKey = "SendMode", ShowWhenValue = mode };
         private static FieldDef WhenMitsubishi(FieldDef f) => f with { ShowWhenKey = KeyMode, ShowWhenValue = Mitsubishi };
 
         public static readonly IReadOnlyList<DeviceTypeSchema> All = new List<DeviceTypeSchema>
@@ -255,26 +252,15 @@ namespace Communication.Common.Config
                         "Bật quyền điều khiển, dừng chương trình đang chạy và reset. Cần để đọc/ghi điểm của chương trình")),
                     WhenMitsubishi(Bool("EnableOnConnect", "Bật servo khi kết nối", false, "Điều khiển",
                         "Tắt là an toàn: chương trình không tự bật servo robot. Bật ô này cũng chiếm quyền điều khiển")),
-                    Choice("SendMode", "Cách gửi cho robot", RobotSendOffset, new[] { RobotSendOffset, RobotSendPacket, RobotSendViaPlc }, "Độ bù"),
+                    Choice("SendMode", "Cách gửi cho robot", RobotSendOffset, new[] {  RobotSendViaPlc }, "Độ bù"),
                     WhenSend(RobotSendViaPlc, Choice("PlcSource", "Gửi độ bù của tool nào", PlcSourcePlace,
                         new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù")),
                     Txt("TargetPoint", "Điểm cần bù", "P1", "Độ bù",
                         "Điểm đang chọn khi đọc / dạy điểm trong màn hình điều khiển robot (đọc danh sách ở nút 'Đọc danh sách điểm')"),
                     Txt("PointProgram", "Chương trình chứa điểm", "", "Độ bù",
                         "Tên chương trình robot có các điểm P1, P2... (đọc/ghi điểm qua chương trình này; không được đang chạy)"),
-                    WhenSend(RobotSendOffset, Txt("OffsetPoint", "Biến điểm trung gian (toàn cục)", "P_VOFS", "Độ bù",
-                        "Chế độ độ lệch: ghi (dX,dY,0,0,0,dRz) vào biến toàn cục này bằng lệnh EXEC; chương trình robot cộng vào điểm")),
-                    WhenSend(RobotSendPacket, Txt("PacketHost", "Địa chỉ nhận gói tin", "", "Gói tin",
-                        "Trống = dùng IP của robot ở trên")),
-                    WhenSend(RobotSendPacket, Int("PacketPort", "Cổng nhận gói tin", 10002, 1, 65535, "Gói tin",
-                        "Cổng TCP mà chương trình robot đang nghe (khác cổng điều khiển)")),
-                    WhenSend(RobotSendPacket, Txt("PacketTemplate", "Mẫu gói tin độ lệch", @"{dx},{dy},{drz}\r", "Gói tin",
-                        @"Ô thay thế: {id} {dx} {dy} {dz} {drz} (góc xoay, cũng viết {dc}); định dạng riêng {dx:F2}; mã thoát \r \n \t \xHH. Ví dụ X{dx},Y{dy},R{drz}\r\n")),
-                    WhenSend(RobotSendPacket, Txt("PacketReject", "Mẫu gói tin báo NG", @"NG\r", "Gói tin",
-                        "Gửi khi không thấy vật. Để trống = không gửi gì và báo lỗi")),
-                    WhenSend(RobotSendPacket, Int("PacketDecimals", "Số chữ số lẻ", 3, 0, 9, "Gói tin")),
-                    WhenSend(RobotSendPacket, Num("PacketScale", "Hệ số nhân độ lệch", "1", 0.000001, 1000000, "Gói tin",
-                        "Ví dụ 1000 để gửi micromet dạng số nguyên (kèm số lẻ = 0)")),
+
+
                     Choice("RzAxis", "Trục xoay Rz của điểm", "C", new[] { "A", "B", "C" }, "Độ bù"),
                     Int("PointCount", "Số điểm quét (P1..Pn)", 20, 1, 200, "Độ bù", "Khi đọc danh sách, thử lần lượt P1 đến Pn"),
                     WhenMitsubishi(Txt("RejectCommand", "Lệnh báo NG", "", "Độ bù",
@@ -366,6 +352,11 @@ namespace Communication.Common.Config
                 }
             },
         };
+
+        private static FieldDef WhenSend(string robotSendViaPlc, FieldDef fieldDef)
+        {
+            throw new NotImplementedException();
+        }
 
         public static DeviceTypeSchema For(DeviceType type) => All.First(s => s.Type == type);
     }

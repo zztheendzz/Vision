@@ -1,4 +1,5 @@
 ﻿using Communication.Camera;
+using Communication.Common.Transport;
 using Communication.Configuration;
 using Communication.Devices;
 using Communication.Drivers;
@@ -616,13 +617,7 @@ namespace UI.ViewModels.Device
         [ObservableProperty] private double _testDy;
         [ObservableProperty] private double _testDrz;
 
-        [RelayCommand]
-        private async Task SendTestOffsetAsync()
-        {
-            if (!TryGetRobot(out var robot)) return;
-            var reply = await robot.SendOffsetAsync(TestDx, TestDy, TestDrz, 0);
-            Message = reply.Accepted ? reply.Raw : reply.Error ?? "Gửi thử độ lệch thất bại";
-        }
+
 
         // ---------- Nhích liên tục: giữ nút để chạy, thả nút thì dừng ----------
 

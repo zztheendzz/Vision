@@ -27,7 +27,6 @@ namespace Communication.Robot.Mitsubishi
         private object? _robot;
         private bool _connected;
         private volatile bool _hasControl;
-        private TcpTransport? _packet;      // đường gửi gói tin độ lệch (chế độ Packet)
 
         public MitsubishiRobot(Settings settings) => _s = settings;
 
@@ -257,25 +256,6 @@ namespace Communication.Robot.Mitsubishi
         public string? ValidateOffset(double dx, double dy, double drz) => Validate(dx, dy, drz);
 
         /// <summary>Chế độ "độ lệch": ghi (dX, dY, 0, Rz ở trục đã chọn) vào biến điểm trung gian.</summary>
-        public async Task<RobotReply> SendOffsetAsync(double dxMm, double dyMm, double drzDeg, int cycleId, CancellationToken ct = default)
-        {
-            if (!_connected) return RobotReply.Fail("Robot chưa kết nối, không gửi độ bù.");
-            if (_s.Points.Mode == RobotSendMode.ViaPlc) return RobotReply.Fail("Chế độ 'Qua PLC': độ bù được ghi vào thanh ghi Calib của PLC, không gửi trực tiếp cho robot.");
-            if (_s.Points.Mode == RobotSendMode.Packet)
-            {
-                string? bad = Validate(dxMm, dyMm, drzDeg);
-                if (bad != null) return RobotReply.Fail(bad);
-                return await SendPacketAsync(p => OffsetPacket.Build(p.OffsetTemplate, dxMm, dyMm, 0, drzDeg, cycleId, p.Decimals, p.Scale), ct)
-                    .ConfigureAwait(false);
-            }
-            string name = _s.Points.OffsetPoint;
-            if (!RobotPoint.IsValidName(name)) return RobotReply.Fail($"Tên biến điểm trung gian '{name}' không hợp lệ.");
-            string? invalid = Validate(dxMm, dyMm, drzDeg);
-            if (invalid != null) return RobotReply.Fail(invalid);
-
-            var point = new RobotPoint(dxMm, dyMm, 0, 0, 0, 0, 0, 0).WithAxis(_s.Points.RzAxis, drzDeg);
-            return await SendAsync($"{name}={point.ToMelfa()}", ct).ConfigureAwait(false);
-        }
 
         // ---------- Điểm: liệt kê, đọc, ghi ----------
 
@@ -414,46 +394,8 @@ namespace Communication.Robot.Mitsubishi
             return text.Length <= 120 ? text : text[..120] + "…";
         }
 
-        public async Task<RobotReply> SendRejectAsync(int cycleId, CancellationToken ct = default)
-        {
-            if (!_connected) return RobotReply.Fail("Robot chưa kết nối, không báo NG.");
-            if (_s.Points.Mode == RobotSendMode.ViaPlc) return RobotReply.Fail("Chế độ 'Qua PLC': báo NG bằng bit NG của PLC, không gửi cho robot.");
-            if (_s.Points.Mode == RobotSendMode.Packet)
-            {
-                var ps = _s.Points.Packet;
-                if (ps == null || string.IsNullOrEmpty(ps.RejectTemplate))
-                    return RobotReply.Fail("Chưa cấu hình mẫu gói tin báo NG, không gửi gì.");
-                return await SendPacketAsync(p => OffsetPacket.Build(p.RejectTemplate, 0, 0, 0, 0, cycleId, p.Decimals, p.Scale), ct)
-                    .ConfigureAwait(false);
-            }
-            if (string.IsNullOrWhiteSpace(_s.RejectTemplate))
-                return RobotReply.Fail("Chưa cấu hình lệnh báo NG cho robot, không gửi gì.");
-
-            return await SendAsync(FillTemplate(_s.RejectTemplate, 0, 0, 0, cycleId), ct).ConfigureAwait(false);
-        }
 
         /// <summary>Dựng gói tin theo mẫu rồi gửi qua TCP tới chương trình robot (không chờ trả lời).</summary>
-        private async Task<RobotReply> SendPacketAsync(Func<RobotPacketSettings, string> build, CancellationToken ct)
-        {
-            var ps = _s.Points.Packet;
-            if (ps == null) return RobotReply.Fail("Chưa có cấu hình gói tin.");
-            var tcp = _packet;
-            if (tcp == null || !tcp.IsConnected) return RobotReply.Fail($"Chưa nối tới nơi nhận gói tin {ps.Host}:{ps.Port}.");
-
-            string packet;
-            try { packet = build(ps); }
-            catch (ArgumentException ex) { return RobotReply.Fail("Mẫu gói tin không hợp lệ: " + ex.Message); }
-
-            try
-            {
-                await tcp.SendAsync(packet, ct).ConfigureAwait(false);
-                return RobotReply.Ok($"Đã gửi gói tin tới {ps.Host}:{ps.Port}: {OffsetPacket.Visible(packet)}");
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return RobotReply.Fail($"Gửi gói tin lỗi: {ex.Message}");
-            }
-        }
 
         private async Task<RobotReply> SendAsync(string command, CancellationToken ct)
         {
@@ -492,7 +434,7 @@ namespace Communication.Robot.Mitsubishi
                     _robot = null;
                     throw;
                 }
-                _packet = tcp;
+
             }
             _connected = true;
         }
@@ -501,8 +443,7 @@ namespace Communication.Robot.Mitsubishi
         {
             _connected = false;
             _hasControl = false;
-            try { _packet?.Dispose(); } catch { }
-            _packet = null;
+
             try { LibClose(); } catch { }
             _robot = null;
         }

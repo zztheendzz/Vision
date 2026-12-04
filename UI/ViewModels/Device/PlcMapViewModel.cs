@@ -1,10 +1,9 @@
-﻿using Communication.Devices;
-using Communication.Drivers;
-using Communication.Mitsubishi;
+﻿using Communication.Common;
 using Communication.Plc;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HalconDotNet;
+using Machine.Signals;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -231,7 +230,7 @@ namespace UI.ViewModels.Device
         private async Task TestSendOffsetAsync()
         {
             var cfg = _devices.RobotConfigs.FirstOrDefault(
-                c => c.Enabled && MitsubishiPointSettings.Read(c).Mode == RobotSendMode.ViaPlc);
+                c => c.Enabled );
             var plc = cfg != null ? _devices.PlcFor(cfg) : _devices.ConnectedPlcs().Select(p => p.Driver).FirstOrDefault();
             if (plc == null)
             {
