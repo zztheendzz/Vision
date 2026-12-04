@@ -13,19 +13,9 @@ namespace Communication.Robot.Mitsubishi
         {
 
             string target = d.GetString("TargetPoint").Trim();
-            string offsetPoint = d.GetString("OffsetPoint").Trim();
+
             string axis = d.GetString("RzAxis").Trim().ToUpperInvariant();
-
-
-
             string host = d.GetString("PacketHost").Trim();
-            var packet = new RobotPacketSettings(
-                host.Length == 0 ? d.GetString(DeviceSchemas.KeyIp).Trim() : host,     // trống = dùng IP robot
-                d.GetInt("PacketPort", 10002),
-                d.GetString("PacketTemplate"),
-                d.GetString("PacketReject"),
-                d.GetInt("PacketDecimals", 3),
-                d.GetDouble("PacketScale", 1));
 
             return new RobotPointSettings(
                 target,

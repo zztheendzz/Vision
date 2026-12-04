@@ -59,10 +59,8 @@ namespace Communication.Robot
         /// Chế độ "độ lệch": ghi (dX, dY, 0, Rz ở trục đã chọn) vào biến điểm trung gian (PointSettings.OffsetPoint).
         /// Có kiểm tra giới hạn an toàn.
         /// </summary>
-        Task<RobotReply> SendOffsetAsync(double dxMm, double dyMm, double drzDeg, int cycleId, CancellationToken ct = default);
 
         /// <summary>Báo sản phẩm không đo được (NG) cho robot.</summary>
-        Task<RobotReply> SendRejectAsync(int cycleId, CancellationToken ct = default);
 
         /// <summary>Đọc danh sách tên điểm đang có trong robot (P1, P2...).</summary>
         Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default);

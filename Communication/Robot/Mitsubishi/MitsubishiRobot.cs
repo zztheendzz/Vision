@@ -418,24 +418,7 @@ namespace Communication.Robot.Mitsubishi
             await Task.Run(LibConnect, ct).ConfigureAwait(false);
 
             // Chế độ gói tin: nối thêm một đường TCP tới chương trình robot nhận gói tin
-            if (_s.Points.Mode == RobotSendMode.Packet)
-            {
-                var ps = _s.Points.Packet ?? throw new InvalidOperationException("Thiếu cấu hình gói tin.");
-                string? bad = OffsetPacket.Validate(ps.OffsetTemplate);
-                if (bad != null) { try { LibClose(); } catch { } _robot = null; throw new InvalidOperationException("Mẫu gói tin: " + bad); }
 
-                var tcp = new TcpTransport(new TcpOptions(
-                    ps.Host, ps.Port, ps.ConnectTimeoutMs, Array.Empty<byte>(), Array.Empty<byte>(), System.Text.Encoding.Latin1));
-                try { await tcp.ConnectAsync(ct).ConfigureAwait(false); }
-                catch
-                {
-                    tcp.Dispose();
-                    try { LibClose(); } catch { }
-                    _robot = null;
-                    throw;
-                }
-
-            }
             _connected = true;
         }
 

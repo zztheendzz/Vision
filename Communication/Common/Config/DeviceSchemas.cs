@@ -252,9 +252,8 @@ namespace Communication.Common.Config
                         "Bật quyền điều khiển, dừng chương trình đang chạy và reset. Cần để đọc/ghi điểm của chương trình")),
                     WhenMitsubishi(Bool("EnableOnConnect", "Bật servo khi kết nối", false, "Điều khiển",
                         "Tắt là an toàn: chương trình không tự bật servo robot. Bật ô này cũng chiếm quyền điều khiển")),
-                    Choice("SendMode", "Cách gửi cho robot", RobotSendOffset, new[] {  RobotSendViaPlc }, "Độ bù"),
-                    WhenSend(RobotSendViaPlc, Choice("PlcSource", "Gửi độ bù của tool nào", PlcSourcePlace,
-                        new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù")),
+Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourcePlace,
+    new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù"),
                     Txt("TargetPoint", "Điểm cần bù", "P1", "Độ bù",
                         "Điểm đang chọn khi đọc / dạy điểm trong màn hình điều khiển robot (đọc danh sách ở nút 'Đọc danh sách điểm')"),
                     Txt("PointProgram", "Chương trình chứa điểm", "", "Độ bù",
@@ -353,10 +352,6 @@ namespace Communication.Common.Config
             },
         };
 
-        private static FieldDef WhenSend(string robotSendViaPlc, FieldDef fieldDef)
-        {
-            throw new NotImplementedException();
-        }
 
         public static DeviceTypeSchema For(DeviceType type) => All.First(s => s.Type == type);
     }

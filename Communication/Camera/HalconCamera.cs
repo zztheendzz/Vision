@@ -56,13 +56,13 @@ namespace Communication.Camera
 
         private volatile bool _linkLost;
         private System.Threading.Timer _watchdog;
-        private DateTime _lastFrameUtc = DateTime.UtcNow;
+
 
         /// <summary>Lý do mất kết nối gần nhất (rỗng nếu còn nối).</summary>
         public string LostReason { get; private set; } = "";
 
         /// <summary>> 0: đang chụp liên tục mà quá chừng này giây không có ảnh thì coi là mất kết nối. 0 = không dùng (chế độ trigger).</summary>
-        public int LiveTimeoutSeconds { get; set; }
+
 
         private void MarkLost(string reason)
         {
@@ -78,11 +78,6 @@ namespace Communication.Camera
         {
             if (_linkLost || _disposed) return;
 
-            if (LiveTimeoutSeconds > 0 && _isGrabbing && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > LiveTimeoutSeconds)
-            {
-                MarkLost($"không nhận được ảnh trong {LiveTimeoutSeconds} giây");
-                return;
-            }
 
             if (!System.Threading.Monitor.TryEnter(_lockObj, 300)) return;     // đang bận việc khác: bỏ lượt này
             try
@@ -101,7 +96,7 @@ namespace Communication.Camera
 
         private void StartWatchdog()
         {
-            _lastFrameUtc = DateTime.UtcNow;
+
             _watchdog?.Dispose();
             _watchdog = new System.Threading.Timer(_ => { try { WatchdogTick(); } catch { } }, null, 2000, 2000);
         }
@@ -331,7 +326,7 @@ namespace Communication.Camera
                 // Nếu chưa kết nối hoặc đang chụp rồi thì bỏ qua
                 if (_hAcqHandle == null || _isGrabbing) return;
 
-                _lastFrameUtc = DateTime.UtcNow;
+
                 _cts = new CancellationTokenSource();
                 _isGrabbing = true;
 
@@ -385,7 +380,7 @@ namespace Communication.Camera
 
                     if (image != null && image.IsInitialized())
                     {
-                        _lastFrameUtc = DateTime.UtcNow;
+     
                         // Mỗi người nhận sự kiện được một bản Clone RIÊNG (người nhận tự Dispose bản của mình), để
                         // nhiều nơi cùng nghe (xem trước, chạy đồ thị...) mà không Dispose nhầm ảnh của nhau.
                         var handlers = OnImageGrabbed;

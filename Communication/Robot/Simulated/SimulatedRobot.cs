@@ -17,7 +17,6 @@ namespace Communication.Robot.Simulated
         };
         private bool _connected;
 
-        public SimulatedRobot() : this(new RobotPointSettings(RobotSendMode.OffsetViaPoint, "P1", "P_VOFS", 'C')) { }
         public SimulatedRobot(RobotPointSettings settings, double maxOffsetMm = 50, double maxOffsetDeg = 30)
         {
             PointSettings = settings;
@@ -109,42 +108,7 @@ namespace Communication.Robot.Simulated
             return null;
         }
 
-        public Task<RobotReply> SendOffsetAsync(double dxMm, double dyMm, double drzDeg, int cycleId, CancellationToken ct = default)
-        {
-            if (!_connected) return Task.FromResult(RobotReply.Fail("Robot giả lập chưa kết nối."));
-            string? invalid = ValidateOffset(dxMm, dyMm, drzDeg);
-            if (invalid != null) return Task.FromResult(RobotReply.Fail(invalid));
 
-            if (PointSettings.Mode == RobotSendMode.Packet && PointSettings.Packet is { } ps)
-            {
-                string? badTemplate = OffsetPacket.Validate(ps.OffsetTemplate);
-                if (badTemplate != null) return Task.FromResult(RobotReply.Fail("Mẫu gói tin không hợp lệ: " + badTemplate));
-                string packet = OffsetPacket.Build(ps.OffsetTemplate, dxMm, dyMm, 0, drzDeg, cycleId, ps.Decimals, ps.Scale);
-                LastCommand = "PACKET " + OffsetPacket.Visible(packet);
-                return Task.FromResult(RobotReply.Ok($"Đã gửi gói tin (giả lập): {OffsetPacket.Visible(packet)}"));
-            }
-
-            var point = new RobotPoint(dxMm, dyMm, 0, 0, 0, 0, 0, 0).WithAxis(PointSettings.RzAxis, drzDeg);
-            lock (_gate) _points[PointSettings.OffsetPoint] = point;
-            LastCommand = string.Create(CultureInfo.InvariantCulture, $"{PointSettings.OffsetPoint}={point.ToMelfa()} #{cycleId}");
-            return Task.FromResult(RobotReply.Ok(LastCommand));
-        }
-
-        public Task<RobotReply> SendRejectAsync(int cycleId, CancellationToken ct = default)
-        {
-            if (!_connected) return Task.FromResult(RobotReply.Fail("Robot giả lập chưa kết nối."));
-            if (PointSettings.Mode == RobotSendMode.Packet)
-            {
-                var ps = PointSettings.Packet;
-                if (ps == null || string.IsNullOrEmpty(ps.RejectTemplate))
-                    return Task.FromResult(RobotReply.Fail("Chưa cấu hình mẫu gói tin báo NG, không gửi gì."));
-                string packet = OffsetPacket.Build(ps.RejectTemplate, 0, 0, 0, 0, cycleId, ps.Decimals, ps.Scale);
-                LastCommand = "PACKET " + OffsetPacket.Visible(packet);
-                return Task.FromResult(RobotReply.Ok($"Đã gửi gói tin NG (giả lập): {OffsetPacket.Visible(packet)}"));
-            }
-            LastCommand = $"REJECT #{cycleId}";
-            return Task.FromResult(RobotReply.Ok(LastCommand));
-        }
 
         public Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default)
         {
