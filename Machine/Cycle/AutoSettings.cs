@@ -1,4 +1,5 @@
-﻿using Communication.Configuration;
+﻿
+using Communication.Common.Config;
 using Communication.Plc;
 using System;
 using System.Collections.Generic;

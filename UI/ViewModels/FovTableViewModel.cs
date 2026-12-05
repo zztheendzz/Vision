@@ -1,7 +1,8 @@
-﻿using Communication.Drivers;
-using Communication.Fov;
+﻿using Communication.Common;
+
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Machine.Fov;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;

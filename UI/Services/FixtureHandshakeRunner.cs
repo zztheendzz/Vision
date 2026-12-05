@@ -1,6 +1,7 @@
-﻿using Communication.Configuration;
-using Communication.Drivers;
+﻿
+using Communication.Common.Config;
 using Communication.Fixtures;
+using Communication.Plc;
 using System;
 using System.Collections.Generic;
 using System.Globalization;

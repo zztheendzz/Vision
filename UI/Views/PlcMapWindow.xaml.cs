@@ -1,4 +1,5 @@
 ﻿using Communication.Plc;
+using Machine.Signals;
 using System;
 using System.Collections.Generic;
 using System.Text;

@@ -1,4 +1,5 @@
-﻿using Communication.Fixtures;
+﻿using Communication.Common.Config;
+using Communication.Fixtures;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -95,7 +96,7 @@ namespace UI.Services
         /// Cài đặt khuôn test "Gửi START:mã cho khuôn sau khi đóng" (mặc định bật). Tắt (để thử): vẫn gắn mã và chạy chu trình như thường
         /// nhưng KHÔNG gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra.
         /// </summary>
-        public bool SendStart => _root.Catalog.GetGroupValueOrDefault(Communication.Configuration.DeviceType.Fixture, "SendStart") != "false";
+        public bool SendStart => _root.Catalog.GetGroupValueOrDefault(DeviceType.Fixture, "SendStart") != "false";
 
         // ---------- Đọc ra ----------
 
@@ -221,7 +222,7 @@ namespace UI.Services
             string? error = null;
             try
             {
-                var fixture = await OnUi(() => _root.Devices.FirstOrDefault(d => d.Config.Type == Communication.Configuration.DeviceType.Fixture
+                var fixture = await OnUi(() => _root.Devices.FirstOrDefault(d => d.Config.Type == DeviceType.Fixture
                                                                                    && d.Enabled && d.FixtureNo == fixtureNo));
                 if (fixture == null) error = $"không có khuôn số {fixtureNo:00} đang bật";
                 else error = await OnUiResult(() => fixture.SendStartAsync(job.Code));       // null = START_OK

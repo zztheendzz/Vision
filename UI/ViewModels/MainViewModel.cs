@@ -1,6 +1,8 @@
-﻿using Communication.Configuration;
+﻿
+using Communication.Common.Config;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Machine.Fov;
 using System.IO;
 using System.Text;
 using UI.Services;
@@ -32,7 +34,7 @@ namespace UI.ViewModels
         public PropertyPanelViewModel Properties { get; }
 
         /// <summary>Chạy thử đồ thị, hiển thị ảnh và kết quả.</summary>
-        public Communication.Fov.FovTable FovTable { get; } = new();
+        public FovTable FovTable { get; } = new();
 
         public RunViewModel Run { get; }
 

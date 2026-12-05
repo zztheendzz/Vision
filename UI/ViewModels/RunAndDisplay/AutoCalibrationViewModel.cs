@@ -1,8 +1,6 @@
 ﻿using Communication.Common;
-using Communication.Devices;
-using Communication.Drivers;
-using Communication.Mitsubishi;
 using Communication.Plc;
+using Communication.Robot;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Machine.Signals;

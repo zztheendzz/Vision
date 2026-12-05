@@ -1,10 +1,10 @@
 ﻿using Communication.Camera;
+using Communication.Common;
+using Communication.Common.Config;
 using Communication.Common.Transport;
-using Communication.Configuration;
-using Communication.Devices;
-using Communication.Drivers;
 using Communication.Fixtures;
-using Communication.Transport;
+using Communication.Plc;
+using Communication.Robot;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HalconDotNet;

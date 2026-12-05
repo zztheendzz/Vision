@@ -1,5 +1,4 @@
 ﻿
-using Communication.Configuration;
 using System.Windows;
 using UI.Services;
 using UI.ViewModels;

@@ -1,7 +1,9 @@
-﻿using Communication.Configuration;
-using Communication.Drivers;
+﻿using Communication.Common;
+using Communication.Common.Config;
+using Communication.Common.Transport;
+
 using Communication.Fixtures;
-using Communication.Transport;
+
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
@@ -325,7 +327,7 @@ namespace UI.ViewModels.Device
             Jobs = new TestJobCoordinator(this);
             RawTrace.Frame += OnRawFrame;
             RawTrace.Frame += OnCommFrame;
-            Communication.Diagnostics.CommTrace.Entry += OnCommEntry;
+            CommTrace.Entry += OnCommEntry;
 
             foreach (var schema in DeviceSchemas.All)
                 Types.Add(new DeviceTypeViewModel(schema, _catalog, this, dialogs));
@@ -473,7 +475,7 @@ namespace UI.ViewModels.Device
             _listener?.Dispose();
             RawTrace.Frame -= OnRawFrame;
             RawTrace.Frame -= OnCommFrame;
-            Communication.Diagnostics.CommTrace.Entry -= OnCommEntry;
+            CommTrace.Entry -= OnCommEntry;
 
             // Thoát app thì trả quyền điều khiển robot cho PLC, trước khi ngắt các kết nối
             try

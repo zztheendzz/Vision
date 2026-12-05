@@ -52,7 +52,7 @@ namespace Machine.Fov
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "fov.json");
         }
 
-        public void Load()
+        public  void Load()
         {
             LoadError = null;
             Entries = new List<FovEntry>();

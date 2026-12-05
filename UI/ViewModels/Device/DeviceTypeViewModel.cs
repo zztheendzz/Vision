@@ -1,4 +1,6 @@
-﻿using Communication.Configuration;
+﻿using Communication.Common.Config;
+using Communication.Common.Transport;
+
 using Communication.Fixtures;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
