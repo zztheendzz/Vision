@@ -171,19 +171,6 @@
             <TextBlock Text="X, Y, Z tính bằng mm; A, B, C bằng độ; hệ gốc robot. Cần chiếm quyền và bật servo." TextWrapping="Wrap"
                                Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
 
-            <!-- Gửi thử độ lệch theo cách đã chọn ở tab Thông số -->
-            <TextBlock Text="Gửi thử độ lệch" FontWeight="SemiBold" Margin="0,18,0,6"
-                               Foreground="{StaticResource VsAccentBrush}" />
-            <WrapPanel>
-                <TextBlock Text="dX (mm)" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
-                <TextBox Width="60" Text="{Binding TestDx, UpdateSourceTrigger=LostFocus}" />
-                <TextBlock Text="dY (mm)" VerticalAlignment="Center" Margin="12,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
-                <TextBox Width="60" Text="{Binding TestDy, UpdateSourceTrigger=LostFocus}" />
-                <TextBlock Text="dRz (°)" VerticalAlignment="Center" Margin="12,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
-                <TextBox Width="60" Text="{Binding TestDrz, UpdateSourceTrigger=LostFocus}" />
-                <Button Content="Gửi thử" Style="{StaticResource OutlineButton}"
-                                IsEnabled="{Binding IsConnected}" Command="{Binding SendTestOffsetCommand}" />
-            </WrapPanel>
 
             <!-- Điểm: đọc danh sách từ chương trình, chọn điểm cần bù -->
             <TextBlock Text="Điểm trong chương trình" FontWeight="SemiBold" Margin="0,18,0,6"
