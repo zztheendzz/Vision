@@ -49,6 +49,7 @@ namespace UI.Run
         private readonly GraphEditorViewModel _editor;
         private readonly IDialogService _dialogs;
         private readonly GraphRunner _runner;              // chạy đồ thị + kết luận + ghi độ bù + lưu (Machine)
+        private readonly CameraCapture _capture;           // chụp ảnh mới từ các camera đang nối (Machine)
         private readonly DeviceManager _devices;
         private readonly SynchronizationContext _ui;
         private readonly StringBuilder _log = new();
@@ -177,6 +178,7 @@ namespace UI.Run
             _editor = editor;
             _dialogs = dialogs;
             _runner = new GraphRunner(dispatcher);
+            _capture = new CameraCapture(devices);
             _ui = SynchronizationContext.Current ?? new SynchronizationContext();
 
             Results.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasResults));
@@ -307,65 +309,9 @@ namespace UI.Run
         private Task<Dictionary<string, HImage>> GrabFromCamerasAsync(CancellationToken ct)
             => GrabCamerasAsync(ct, null);
 
-        /// <summary>Chụp song song các camera đang nối; onlyCamera có tên thì chỉ chụp camera đó (theo FOV).</summary>
-        private async Task<Dictionary<string, HImage>> GrabCamerasAsync(CancellationToken ct, string? onlyCamera)
-        {
-            var cameras = _devices.ConnectedCameras();
-            if (cameras.Count == 0)
-                throw new InvalidOperationException(
-                    "Chưa có camera nào được kết nối. Mở Cấu hình kết nối, tab Camera, tick Bật rồi bấm Kết nối.");
-
-            if (!string.IsNullOrWhiteSpace(onlyCamera))
-            {
-                // Theo FOV: chỉ chụp đúng camera được gán
-                cameras = cameras
-                    .Where(c => string.Equals(c.Config.Name, onlyCamera.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-
-                if (cameras.Count == 0)
-                    throw new InvalidOperationException(
-                        $"Camera '{onlyCamera}' (theo bảng FOV) chưa kết nối hoặc không đúng tên thiết bị.");
-            }
-
-            var images = new Dictionary<string, HImage>();
-
-            // Chụp song song tất cả camera (mỗi camera tối đa 3 giây)
-            var grabs = cameras
-                .Select(c => (Name: c.Config.Name, Task: c.Camera.GrabNextAsync(3000, ct, CaptureDiscardFrames)))
-                .ToList();
-
-            try
-            {
-                foreach (var (name, task) in grabs)
-                {
-                    try
-                    {
-                        images[name] = await task;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        throw new InvalidOperationException($"Không lấy được ảnh từ {name}: {ex.Message}", ex);
-                    }
-                }
-                return images;
-            }
-            catch
-            {
-                foreach (var img in images.Values)
-                    img.Dispose();
-
-                // Camera còn đang chụp dở: ảnh về sau thì giải phóng luôn, không rò rỉ
-                foreach (var (name, task) in grabs)
-                {
-                    if (images.ContainsKey(name)) continue;
-                    _ = task.ContinueWith(t =>
-                    {
-                        if (t.IsCompletedSuccessfully) t.Result.Dispose();
-                    });
-                }
-                throw;
-            }
-        }
+        /// <summary>Chụp song song các camera đang nối; onlyCamera có tên thì chỉ chụp camera đó (theo FOV). Machine.Run.CameraCapture làm.</summary>
+        private Task<Dictionary<string, HImage>> GrabCamerasAsync(CancellationToken ct, string? onlyCamera)
+            => _capture.GrabAsync(onlyCamera, CaptureDiscardFrames, ct);
 
         // ================= CHẠY MỘT LƯỢT =================
 
