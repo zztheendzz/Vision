@@ -10,17 +10,11 @@ using CommunityToolkit.Mvvm.Input;
 using HalconDotNet;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Windows.Controls;
 using UI.Common;
-using Vision.Graph;
-using UI.Calibration;
 using UI.Run;
 using UI.Devices.Camera;
 using UI.Devices.Fixture;
-using UI.Devices.Plc;
-using UI.Devices.Robot;
-using UI.Fov;
-using UI.Main;
+
 
 namespace UI.Devices
 {

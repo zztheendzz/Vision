@@ -25,7 +25,6 @@
 
   <ItemGroup>
     <Folder Include="Fixture\" />
-    <Folder Include="Run\" />
   </ItemGroup>
 
 </Project>

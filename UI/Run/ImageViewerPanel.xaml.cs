@@ -4,18 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Vision.Tools.Locate;
 using UI.Roi;
-using UI.Calibration;
-using UI.Devices;
-using UI.Converters;
-using UI.Devices.Fixture;
-using UI.Devices.Plc;
-using UI.Devices.Robot;
-using UI.Fov;
-using UI.Graph;
-using UI.History;
-using UI.Properties;
-using UI.TestJobs;
-using UI.Toolbox;
 
 namespace UI.Run
 {
