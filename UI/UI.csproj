@@ -30,4 +30,16 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Calibration\" />
+    <Folder Include="Devices\Camera\" />
+    <Folder Include="Fov\" />
+    <Folder Include="Graph\" />
+    <Folder Include="History\" />
+    <Folder Include="Roi\" />
+    <Folder Include="Run\" />
+    <Folder Include="TestJobs\" />
+    <Folder Include="Toolbox\" />
+  </ItemGroup>
+
 </Project>
