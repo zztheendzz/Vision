@@ -22,15 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="halcondotnet">
-      <HintPath>..\halcon-runtime\bin\x64-win64\halcondotnet.dll</HintPath>
-    </Reference>
-    <Reference Include="hdevenginedotnet">
-      <HintPath>..\halcon-runtime\bin\x64-win64\hdevenginedotnet.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
     <Folder Include="Calibration\" />
     <Folder Include="Devices\Camera\" />
     <Folder Include="Fov\" />
@@ -40,6 +31,15 @@
     <Folder Include="Run\" />
     <Folder Include="TestJobs\" />
     <Folder Include="Toolbox\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="halcondotnet">
+      <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\halcondotnet.dll</HintPath>
+    </Reference>
+    <Reference Include="hdevenginedotnet">
+      <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\hdevenginedotnet.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

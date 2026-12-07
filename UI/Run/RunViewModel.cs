@@ -57,7 +57,7 @@ namespace UI.Run
 
         private CancellationTokenSource? _cts;
         private GraphRunResult? _lastRun;
-        private QrState _lastQr;                    // kết quả đọc mã của lượt vừa chạy
+        private AutoRun? _auto;                     // ảnh chụp cài đặt lúc bật tự động; luồng nền của VisionCycle chỉ đọc cái này
         private FixtureHandshakeRunner? _fixtureHs;
         private VisionCycle? _cycle;                // khác null = đang tự động (kể cả đang tắt dở)
 
@@ -371,8 +371,8 @@ namespace UI.Run
 
         /// <summary>
         /// Chạy một lượt. Trả về kết luận (Ok / Ng / Error); null nếu không chạy hoặc bị dừng.
-        /// interactive=false (chạy tự động): không hiện hộp thoại báo lỗi, chỉ ghi log và trạng thái.
-        /// imagesProvided=true (tự động): imageSource trả ảnh hardware trigger có sẵn, KHÔNG chụp lại theo FOV.
+        /// Dùng cho chạy tay, học mẫu, xem mẫu, chạy tới node. Chạy tự động KHÔNG đi qua đây (xem ProcessFrameAsync).
+        /// interactive=false: không hiện hộp thoại báo lỗi, chỉ ghi log và trạng thái.
         /// </summary>
         private async Task<RunVerdict?> RunCoreAsync(
             RunMode mode,
@@ -380,8 +380,7 @@ namespace UI.Run
             bool interactive = true,
             int? fov = null,
             bool previewOnly = false,
-            Guid? targetNode = null,
-            bool imagesProvided = false)
+            Guid? targetNode = null)
         {
             var graph = _editor.Model;
             if (graph.Nodes.Count == 0)
@@ -424,9 +423,8 @@ namespace UI.Run
             var options = plan.Options!;
             foreach (var w in plan.Warnings) AppendLog(w);
 
-            // Ảnh đã có sẵn (tự động, hardware trigger): KHÔNG chụp lại. Kiểm tra đúng camera do VisionCycle làm.
-            // Chạy tay: chỉ chụp camera mà bảng FOV gán cho FOV này.
-            if (plan.OnlyCamera != null && imageSource != null && !imagesProvided)
+            // Chạy tay: chỉ chụp camera mà bảng FOV gán cho FOV này
+            if (plan.OnlyCamera != null && imageSource != null)
             {
                 string only = plan.OnlyCamera;
                 imageSource = c => GrabCamerasAsync(c, only);
@@ -444,7 +442,6 @@ namespace UI.Run
 
             var sw = Stopwatch.StartNew();
             RunVerdict? verdict = null;
-            _lastQr = QrState.None;
 
             try
             {
@@ -483,31 +480,19 @@ namespace UI.Run
 
                 // 3. Phần giao diện: hàng đợi mã test, log, trạng thái, hộp thoại
                 verdict = fin.Verdict;
-                _lastQr = fin.Qr;
 
                 if (FixtureRoot != null)
                     foreach (var code in fin.OkCodes) FixtureRoot.Jobs.Enqueue(code);
 
-                if (fin.DispatchReported)
-                {
-                    AppendLog((fin.Dispatch.Success ? "[robot] " : "[robot - LỖI] ") + fin.Dispatch.Message);
-                    StatusText += fin.Dispatch.Success ? " | Robot: OK" : " | Robot: LỖI";
-                    if (!fin.Dispatch.Success && interactive) _dialogs.ShowError(fin.Dispatch.Message);
-                }
+                var (lines, suffix) = DescribeFinish(fin);
+                foreach (var line in lines) AppendLog(line);
+                StatusText += suffix;
 
-                if (fin.SavedFolder != null)
-                {
-                    AppendLog($"[lưu] {fin.SavedVerdict}: {fin.SavedFolder}");
-                    StatusText += $" | Đã lưu ({fin.SavedVerdict})";
-                }
-                else if (fin.SaveError != null)
-                {
-                    // Lỗi lưu (ví dụ không có ổ D:) không làm hỏng kết quả chạy; báo để người dùng biết dữ liệu chưa được lưu
-                    AppendLog($"[lưu - LỖI] {fin.SaveError}");
-                    StatusText += " | LỖI lưu";
-                    if (interactive)
-                        _dialogs.ShowError($"Không lưu được ảnh và kết quả vào '{SaveFolder}':\n{fin.SaveError}");
-                }
+                if (interactive && fin.DispatchReported && !fin.Dispatch.Success)
+                    _dialogs.ShowError(fin.Dispatch.Message);
+                // Lỗi lưu (ví dụ không có ổ D:) không làm hỏng kết quả chạy; báo để người dùng biết dữ liệu chưa được lưu
+                if (interactive && fin.SaveError != null)
+                    _dialogs.ShowError($"Không lưu được ảnh và kết quả vào '{SaveFolder}':\n{fin.SaveError}");
             }
             catch (OperationCanceledException)
             {
@@ -586,6 +571,32 @@ namespace UI.Run
             }
         }
 
+        /// <summary>Dòng log và phần thêm vào thanh trạng thái sau bước "kết luận, ghi độ bù, lưu". Dùng chung chạy tay và tự động.</summary>
+        private static (List<string> Lines, string StatusSuffix) DescribeFinish(RunFinish fin)
+        {
+            var lines = new List<string>();
+            string suffix = "";
+
+            if (fin.DispatchReported)
+            {
+                lines.Add((fin.Dispatch.Success ? "[robot] " : "[robot - LỖI] ") + fin.Dispatch.Message);
+                suffix += fin.Dispatch.Success ? " | Robot: OK" : " | Robot: LỖI";
+            }
+
+            if (fin.SavedFolder != null)
+            {
+                lines.Add($"[lưu] {fin.SavedVerdict}: {fin.SavedFolder}");
+                suffix += $" | Đã lưu ({fin.SavedVerdict})";
+            }
+            else if (fin.SaveError != null)
+            {
+                lines.Add($"[lưu - LỖI] {fin.SaveError}");
+                suffix += " | LỖI lưu";
+            }
+
+            return (lines, suffix);
+        }
+
         private static string ModeName(RunMode mode) => mode switch
         {
             RunMode.Live => "chạy thật",
@@ -648,6 +659,13 @@ namespace UI.Run
                 .Select(c => (Name: c.Config.Name, Camera: (ICameraDriver)c.Camera))
                 .ToList();
 
+            // Chụp lại cài đặt MỘT LẦN: lượt tự động chạy trên luồng nền, không đọc thuộc tính giao diện
+            _auto = new AutoRun(
+                _editor.Model,
+                FovTable,
+                _devices.CameraNames.FirstOrDefault(),
+                SaveResults ? SaveFolder : null);
+
             var cycle = new VisionCycle(plc, cameras, settings, FovTable, ProcessFrameAsync, PostLog);
             cycle.StateChanged += OnCycleStateChanged;
             cycle.Faulted += OnCycleFaulted;
@@ -657,10 +675,12 @@ namespace UI.Run
             {
                 cycle.StateChanged -= OnCycleStateChanged;
                 cycle.Faulted -= OnCycleFaulted;
+                _auto = null;
                 _dialogs.ShowError("Chưa bật được tự động:\n\n" + error);
                 return;
             }
             _cycle = cycle;
+            _editor.IsLocked = true;                // khóa đồ thị ngay: luồng nền đang đọc nó
 
             if (FixtureRoot != null)
             {
@@ -700,10 +720,11 @@ namespace UI.Run
             if (cycle != null)
             {
                 StatusText = "Đang tắt tự động (chờ lượt đang chạy xong)...";
-                await cycle.StopAsync();            // KHÔNG .Wait(): lượt đang chạy cần UI thread để chạy nốt
+                await cycle.StopAsync();            // chờ lượt đang chạy (luồng nền) xong
                 cycle.StateChanged -= OnCycleStateChanged;
                 cycle.Faulted -= OnCycleFaulted;
             }
+            _auto = null;
 
             IsAuto = false;
             if (!IsRunning) _editor.IsLocked = false;
@@ -725,48 +746,132 @@ namespace UI.Run
             _dialogs.ShowError("Chế độ tự động đã dừng:\n" + reason);
         }, null);
 
+        /// <summary>Cài đặt chụp lại lúc bật tự động (đồ thị đang khóa, bảng FOV, camera đầu, thư mục lưu).</summary>
+        private sealed record AutoRun(VisionGraph Graph, FovTable? Table, string? FirstCamera, string? SaveFolder);
+
         /// <summary>
-        /// FrameProcessor cho VisionCycle: chạy đồ thị với ảnh hardware trigger vừa về (trên UI thread, như chạy tay).
-        /// Nhận quyền sở hữu image: RunCoreAsync lấy ảnh thì RunCoreAsync Dispose; không lấy (return sớm) thì ở đây Dispose.
+        /// FrameProcessor cho VisionCycle. Chạy trên LUỒNG NỀN của VisionCycle, KHÔNG qua UI thread:
+        /// giao diện bận (vẽ ảnh, mở hộp thoại) không làm chậm Done. Giao diện chỉ nhận kết quả qua _ui.Post để hiển thị.
+        /// Nhận quyền sở hữu image và luôn Dispose nó. GraphRunResult chạy xong được giao cho giao diện giữ để hiển thị.
         /// </summary>
         private async Task<FrameResult> ProcessFrameAsync(int fov, string camera, HImage image, CancellationToken ct)
         {
-            bool taken = false;
-
-            Task<Dictionary<string, HImage>> Source(CancellationToken _)
-            {
-                taken = true;
-                return Task.FromResult(new Dictionary<string, HImage> { [camera] = image });
-            }
+            var auto = _auto;
+            var sources = new Dictionary<string, HImage> { [camera] = image };
+            GraphRunResult? run = null;
+            string status = "Lỗi khi chạy";
 
             try
             {
-                var dispatcher = System.Windows.Application.Current.Dispatcher;
-                RunVerdict? verdict = await await dispatcher.InvokeAsync(async () =>
+                if (auto == null) return new FrameResult(RunVerdict.Error, QrState.None);   // đang tắt dở
+
+                // 1. Kế hoạch theo bảng FOV (VisionCycle đã kiểm FOV có trong bảng và đúng camera)
+                var plan = GraphRunner.Plan(auto.Graph, RunMode.Live, fov, auto.Table, auto.FirstCamera);
+                if (plan.Error != null)
                 {
-                    // VisionCycle hủy (tắt khi lượt kẹt quá lâu) → hủy luôn lượt đồ thị đang chạy
-                    using var link = ct.Register(() =>
+                    PostLog("[FOV - LỖI] " + plan.Error);
+                    PostStatus(plan.Error);
+                    return new FrameResult(RunVerdict.Error, QrState.None);
+                }
+
+                PostLog($"--- Chạy {DateTime.Now:HH:mm:ss} ({ModeName(RunMode.Live)}, tự động), FOV {fov}, camera '{camera}' ---");
+                foreach (var w in plan.Warnings) PostLog(w);
+
+                // Xóa màu node và bảng kết quả của lượt trước. Cùng hàng đợi Post với OnNodeFinished nên luôn chạy trước.
+                _ui.Post(_ =>
+                {
+                    Results.Clear();
+                    _editor.ResetRunState();
+                    StatusText = $"Tự động: đang xử lý FOV {fov}...";
+                }, null);
+
+                // 2. Chạy đồ thị (luồng nền)
+                var startedAt = DateTime.Now;
+                var sw = Stopwatch.StartNew();
+                run = await GraphRunner.ExecuteAsync(auto.Graph, plan.Options!, sources, new UiLogger(PostLog), OnNodeFinished, ct)
+                                       .ConfigureAwait(false);
+                sw.Stop();
+
+                int bad = run.Nodes.Values.Count(n => n.Status != NodeStatus.Ok && !n.OffBranch);
+                status = bad == 0
+                    ? $"Tự động FOV {fov}: {run.Nodes.Count} node, {sw.ElapsedMilliseconds} ms"
+                    : $"Tự động FOV {fov}: {bad}/{run.Nodes.Count} node không thành công ({sw.ElapsedMilliseconds} ms)";
+                PostLog(status);
+
+                // 3. Kết luận, lịch sử QR, ghi độ bù, lưu ảnh
+                var fin = await _runner.FinishAsync(
+                    auto.Graph, run, RunMode.Live,
+                    fullRun: true,
+                    images: sources,
+                    startedAt: startedAt,
+                    durationMs: sw.ElapsedMilliseconds,
+                    saveFolder: auto.SaveFolder,
+                    ct: ct).ConfigureAwait(false);
+
+                var (lines, suffix) = DescribeFinish(fin);
+                foreach (var line in lines) PostLog(line);
+                status += suffix;
+
+                if (fin.OkCodes.Count > 0)
+                {
+                    var codes = fin.OkCodes;
+                    _ui.Post(_ =>
                     {
-                        try { _cts?.Cancel(); }
-                        catch (ObjectDisposedException) { }
-                    });
+                        if (FixtureRoot != null)
+                            foreach (var code in codes) FixtureRoot.Jobs.Enqueue(code);
+                    }, null);
+                }
 
-                    return await RunCoreAsync(
-                        RunMode.Live, Source,
-                        interactive: false,
-                        fov: fov,
-                        imagesProvided: true);
-                });
-
-                return verdict == null
-                    ? new FrameResult(RunVerdict.Error, QrState.None)   // bị dừng giữa chừng: báo lỗi cho PLC
-                    : new FrameResult(verdict.Value, _lastQr);
+                return new FrameResult(fin.Verdict, fin.Qr);
+            }
+            catch (OperationCanceledException)
+            {
+                status = "Đã dừng";
+                PostLog("Lượt tự động bị hủy.");
+                throw;                                // VisionCycle tự báo Err cho PLC
+            }
+            catch (Exception ex)
+            {
+                status = "Lỗi khi chạy";
+                PostLog($"[lỗi] {ex.Message}");
+                return new FrameResult(RunVerdict.Error, QrState.None);
             }
             finally
             {
-                if (!taken) image.Dispose();        // RunCoreAsync return sớm (đồ thị trống, FOV lỗi) mà chưa lấy ảnh
+                // Ảnh camera: GraphRunResult đã có bản copy riêng; ResultArchiver đã lưu xong
+                image.Dispose();
+
+                // Giao kết quả cho giao diện hiển thị; giao diện giữ và giải phóng khi có lượt mới
+                if (run != null)
+                {
+                    var shown = run;
+                    string text = status;
+                    _ui.Post(_ => ShowAutoRun(shown, text), null);
+                }
+                else
+                {
+                    PostStatus(status);
+                }
             }
         }
+
+        /// <summary>Chỉ gọi trên UI thread: thay kết quả đang hiển thị bằng lượt tự động vừa xong.</summary>
+        private void ShowAutoRun(GraphRunResult run, string status)
+        {
+            if (IsRunning)
+            {
+                // Hiếm: đang có lượt chạy tay giữ khung xem (không xảy ra khi tự động khóa nút chạy). Không chiếm khung, giải phóng luôn.
+                run.Dispose();
+                return;
+            }
+            ClearDisplay();                         // bỏ ảnh đang hiển thị rồi mới giải phóng kết quả cũ
+            _lastRun = run;
+            UpdateViewers();
+            StatusText = status;
+        }
+
+        /// <summary>Gọi từ thread bất kỳ.</summary>
+        private void PostStatus(string text) => _ui.Post(_ => StatusText = text, null);
 
         // ================= SỰ KIỆN NODE =================
 

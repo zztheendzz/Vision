@@ -9,6 +9,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Fixture\**" />
+    <EmbeddedResource Remove="Fixture\**" />
+    <None Remove="Fixture\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Communication\Communication.csproj" />
     <ProjectReference Include="..\History\History.csproj" />
     <ProjectReference Include="..\Vision\Vision.csproj" />
@@ -16,15 +22,11 @@
 
   <ItemGroup>
     <Reference Include="halcondotnet">
-      <HintPath>..\halcon-runtime\bin\x64-win64\halcondotnet.dll</HintPath>
+      <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\halcondotnet.dll</HintPath>
     </Reference>
     <Reference Include="hdevenginedotnet">
-      <HintPath>..\halcon-runtime\bin\x64-win64\hdevenginedotnet.dll</HintPath>
+      <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\hdevenginedotnet.dll</HintPath>
     </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Fixture\" />
   </ItemGroup>
 
 </Project>
