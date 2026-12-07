@@ -34,9 +34,13 @@ namespace UI.Devices
         /// <summary>
         /// Các ô hiện ở tab "Thông số". Camera: bỏ nhóm "Tinh chỉnh" (phơi sáng, gain, gamma...) vì đã chỉnh bằng thanh trượt ở tab "Thử nghiệm";
         /// giá trị vẫn lưu vào cấu hình qua các ô này.
+        /// Ô địa chỉ bit / thanh ghi PLC không hiện ở đây: gom về cửa sổ Bảng tín hiệu PLC (AddressFields).
         /// </summary>
         public IReadOnlyList<FieldViewModel> EditorFields
-            => Config.Type == DeviceType.Camera ? Fields.Where(f => f.Def.Section != "Tinh chỉnh").ToList() : Fields;
+            => Fields.Where(f => !f.IsAddress && (Config.Type != DeviceType.Camera || f.Def.Section != "Tinh chỉnh")).ToList();
+
+        /// <summary>Các ô địa chỉ bit / thanh ghi PLC của thiết bị này (hiện ở cửa sổ Bảng tín hiệu PLC).</summary>
+        public IReadOnlyList<FieldViewModel> AddressFields => Fields.Where(f => f.IsAddress).ToList();
 
         /// <summary>Tra ô theo khóa, để bảng khuôn test gắn từng cột: FieldMap[Ip].Text.</summary>
         public Dictionary<string, FieldViewModel> FieldMap { get; } = new();

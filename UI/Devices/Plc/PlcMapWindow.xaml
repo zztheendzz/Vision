@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:UI.Devices.Plc"
+        xmlns:devices="clr-namespace:UI.Devices"
         mc:Ignorable="d"
         Title="PlcMapWindow" Height="450" Width="800">
     <Window.InputBindings>
@@ -88,73 +89,104 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- ============ MỖI NHÓM MỘT TAB ============ -->
-            <TabControl Grid.Row="1" ItemsSource="{Binding Groups}">
-                <TabControl.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding Title}" />
-                    </DataTemplate>
-                </TabControl.ItemTemplate>
-                <TabControl.ContentTemplate>
-                    <DataTemplate>
+            <!-- ============ HAI PHẦN: BẢNG TÍN HIỆU / ĐỊA CHỈ TRONG CẤU HÌNH THIẾT BỊ ============ -->
+            <TabControl Grid.Row="1">
+                <TabItem Header="Bảng tín hiệu">
+                    <!-- ============ MỖI NHÓM MỘT TAB ============ -->
+                    <TabControl ItemsSource="{Binding Groups}">
+                        <TabControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Title}" />
+                            </DataTemplate>
+                        </TabControl.ItemTemplate>
+                        <TabControl.ContentTemplate>
+                            <DataTemplate>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Margin="10">
+
+                                        <!-- Tín hiệu đơn -->
+                                        <DataGrid ItemsSource="{Binding Items}"
+                                                  Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}}"
+                                                  CellEditEnding="Grid_CellEditEnding">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Khóa (code dùng)" Binding="{Binding Key}" IsReadOnly="True" Width="140" />
+                                                <DataGridTextColumn Header="Chức năng" Binding="{Binding Title}" IsReadOnly="True" Width="190" />
+                                                <DataGridTextColumn Header="Địa chỉ" Binding="{Binding Address, UpdateSourceTrigger=LostFocus}" Width="90" />
+                                                <DataGridComboBoxColumn Header="Kiểu" SelectedItemBinding="{Binding Kind}"
+                                                                        ItemsSource="{x:Static local:MapEnums.Kinds}" Width="80" />
+                                                <DataGridComboBoxColumn Header="Cách kích" SelectedItemBinding="{Binding Mode}"
+                                                                        ItemsSource="{x:Static local:MapEnums.Modes}" Width="80" />
+                                                <DataGridTextColumn Header="Hệ số" Binding="{Binding Scale}" Width="70" />
+                                                <DataGridCheckBoxColumn Header="Có dấu" Binding="{Binding Signed}" Width="60" />
+                                                <DataGridTextColumn Header="Ghi chú" Binding="{Binding Note}" Width="*" MinWidth="200" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+
+                                        <!-- Các bảng theo chỉ số -->
+                                        <ItemsControl ItemsSource="{Binding Tables}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,14,0,0">
+                                                        <Border Style="{StaticResource PanelTitleBar}">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                                   Foreground="{StaticResource VsMutedBrush}"
+                                                                   Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+
+                                                        <WrapPanel Margin="0,6,0,6">
+                                                            <TextBlock Text="Thanh ghi chọn chỉ số:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                            <TextBox Width="80" Text="{Binding IndexAddress, UpdateSourceTrigger=LostFocus}" />
+                                                            <TextBlock Text="Tạo dãy cho cột:" VerticalAlignment="Center" Margin="18,0,6,0" />
+                                                            <ComboBox Width="150" ItemsSource="{Binding ColumnTitles}"
+                                                                      SelectedIndex="{Binding FillColumnIndex}" />
+                                                            <TextBlock Text="từ địa chỉ" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                                            <TextBox Width="80" Text="{Binding FillBase, UpdateSourceTrigger=PropertyChanged}" />
+                                                            <TextBlock Text="bước" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                                            <TextBox Width="40" Text="{Binding FillStep, UpdateSourceTrigger=PropertyChanged}" />
+                                                            <Button Content="Tạo dãy" Style="{StaticResource OutlineButton}"
+                                                                    Command="{Binding FillCommand}" />
+                                                        </WrapPanel>
+
+                                                        <DataGrid ItemsSource="{Binding Rows}"
+                                                                  Loaded="TableGrid_Loaded"
+                                                                  CellEditEnding="Grid_CellEditEnding" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DataTemplate>
+                        </TabControl.ContentTemplate>
+                    </TabControl>
+                </TabItem>
+
+                <TabItem Header="Trong cấu hình thiết bị">
+                    <DockPanel Margin="10">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="Làm mới" Style="{StaticResource OutlineButton}"
+                                    Command="{Binding RefreshDeviceAddressesCommand}"
+                                    ToolTip="Dựng lại danh sách khi vừa thêm / xóa / đổi tên thiết bị" />
+                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource VsMutedBrush}"
+                                       Text="Địa chỉ PLC đang khai báo trong cấu hình từng thiết bị (chu kỳ vision, mất kết nối, quyền robot, bắt tay khuôn, slot khuôn...). Sửa ở đây là ghi thẳng vào cấu hình thiết bị và tự lưu, không cần bấm Lưu ở trên." />
+                        </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel Margin="10">
-
-                                <!-- Tín hiệu đơn -->
-                                <DataGrid ItemsSource="{Binding Items}"
-                                          Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}}"
-                                          CellEditEnding="Grid_CellEditEnding">
-                                    <DataGrid.Columns>
-                                        <DataGridTextColumn Header="Khóa (code dùng)" Binding="{Binding Key}" IsReadOnly="True" Width="140" />
-                                        <DataGridTextColumn Header="Chức năng" Binding="{Binding Title}" IsReadOnly="True" Width="190" />
-                                        <DataGridTextColumn Header="Địa chỉ" Binding="{Binding Address, UpdateSourceTrigger=LostFocus}" Width="90" />
-                                        <DataGridComboBoxColumn Header="Kiểu" SelectedItemBinding="{Binding Kind}"
-                                                                ItemsSource="{x:Static local:MapEnums.Kinds}" Width="80" />
-                                        <DataGridComboBoxColumn Header="Cách kích" SelectedItemBinding="{Binding Mode}"
-                                                                ItemsSource="{x:Static local:MapEnums.Modes}" Width="80" />
-                                        <DataGridTextColumn Header="Hệ số" Binding="{Binding Scale}" Width="70" />
-                                        <DataGridCheckBoxColumn Header="Có dấu" Binding="{Binding Signed}" Width="60" />
-                                        <DataGridTextColumn Header="Ghi chú" Binding="{Binding Note}" Width="*" MinWidth="200" />
-                                    </DataGrid.Columns>
-                                </DataGrid>
-
-                                <!-- Các bảng theo chỉ số -->
-                                <ItemsControl ItemsSource="{Binding Tables}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Margin="0,14,0,0">
-                                                <Border Style="{StaticResource PanelTitleBar}">
-                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                                </Border>
-                                                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                                           Foreground="{StaticResource VsMutedBrush}"
-                                                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
-
-                                                <WrapPanel Margin="0,6,0,6">
-                                                    <TextBlock Text="Thanh ghi chọn chỉ số:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                    <TextBox Width="80" Text="{Binding IndexAddress, UpdateSourceTrigger=LostFocus}" />
-                                                    <TextBlock Text="Tạo dãy cho cột:" VerticalAlignment="Center" Margin="18,0,6,0" />
-                                                    <ComboBox Width="150" ItemsSource="{Binding ColumnTitles}"
-                                                              SelectedIndex="{Binding FillColumnIndex}" />
-                                                    <TextBlock Text="từ địa chỉ" VerticalAlignment="Center" Margin="8,0,6,0" />
-                                                    <TextBox Width="80" Text="{Binding FillBase, UpdateSourceTrigger=PropertyChanged}" />
-                                                    <TextBlock Text="bước" VerticalAlignment="Center" Margin="8,0,6,0" />
-                                                    <TextBox Width="40" Text="{Binding FillStep, UpdateSourceTrigger=PropertyChanged}" />
-                                                    <Button Content="Tạo dãy" Style="{StaticResource OutlineButton}"
-                                                            Command="{Binding FillCommand}" />
-                                                </WrapPanel>
-
-                                                <DataGrid ItemsSource="{Binding Rows}"
-                                                          Loaded="TableGrid_Loaded"
-                                                          CellEditEnding="Grid_CellEditEnding" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding DeviceAddresses}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,14">
+                                            <Border Style="{StaticResource PanelTitleBar}">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            </Border>
+                                            <devices:FieldsEditor Fields="{Binding Fields}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </ScrollViewer>
-                    </DataTemplate>
-                </TabControl.ContentTemplate>
+                    </DockPanel>
+                </TabItem>
             </TabControl>
             <!-- ============ KIỂM TRA ĐỊA CHỈ ============ -->
             <Expander Grid.Row="2" Header="Kiểm tra địa chỉ (lỗi, trùng, chồng lên nhau)" IsExpanded="True" Margin="0,8,0,0"

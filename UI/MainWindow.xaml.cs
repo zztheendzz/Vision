@@ -158,6 +158,7 @@ namespace UI
                 return;
             }
 
+            _viewModel.PlcMap.RefreshDeviceAddresses();     // thiết bị có thể vừa thêm / xóa / đổi tên
             _plcMapWindow = new PlcMapWindow
             {
                 Owner = this,

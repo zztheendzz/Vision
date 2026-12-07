@@ -44,6 +44,43 @@ namespace UI.Devices.Plc
         [ObservableProperty] private double _testDr;
 
         public ObservableCollection<MapGroupVm> Groups { get; } = new();
+
+        /// <summary>
+        /// Các ô địa chỉ bit / thanh ghi đang nằm trong CẤU HÌNH THIẾT BỊ (devices.json): chu kỳ vision, mất kết nối,
+        /// quyền robot, bắt tay khuôn, địa chỉ từng slot... Gom về đây để mọi địa chỉ PLC sửa ở một cửa sổ.
+        /// Sửa là ghi thẳng vào cấu hình thiết bị và tự lưu (không cần bấm Lưu của bảng tín hiệu).
+        /// </summary>
+        public ObservableCollection<DeviceAddressGroup> DeviceAddresses { get; } = new();
+
+        private DeviceConfigViewModel? _deviceConfig;
+
+        /// <summary>Nối với cấu hình thiết bị để hiện các ô địa chỉ của nó. Gọi một lần lúc khởi động.</summary>
+        public void AttachDevices(DeviceConfigViewModel deviceConfig)
+        {
+            _deviceConfig = deviceConfig;
+            RefreshDeviceAddresses();
+        }
+
+        /// <summary>Dựng lại danh sách (thêm / xóa / đổi tên thiết bị thì bấm Làm mới, hoặc mở lại cửa sổ).</summary>
+        [RelayCommand]
+        public void RefreshDeviceAddresses()
+        {
+            DeviceAddresses.Clear();
+            if (_deviceConfig == null) return;
+
+            foreach (var type in _deviceConfig.Types)
+            {
+                if (type.AddressFields.Count > 0)
+                    DeviceAddresses.Add(new DeviceAddressGroup($"{type.Title}: cài đặt chung", type.AddressFields));
+
+                foreach (var device in type.Devices)
+                {
+                    var fields = device.AddressFields;
+                    if (fields.Count > 0)
+                        DeviceAddresses.Add(new DeviceAddressGroup($"{type.Title}: {device.Name}", fields));
+                }
+            }
+        }
         public ObservableCollection<IssueLineVm> IssueLines { get; } = new();
 
         public string MachineName
@@ -236,7 +273,7 @@ namespace UI.Devices.Plc
         private async Task TestSendOffsetAsync()
         {
             var cfg = _devices.RobotConfigs.FirstOrDefault(
-                c => c.Enabled );
+                c => c.Enabled);
             var plc = cfg != null ? _devices.PlcFor(cfg) : _devices.ConnectedPlcs().Select(p => p.Driver).FirstOrDefault();
             if (plc == null)
             {
@@ -387,4 +424,7 @@ namespace UI.Devices.Plc
 
     /// <summary>Một dòng kết quả kiểm tra địa chỉ, tách thành nhãn / vị trí / nội dung để tô màu.</summary>
     public sealed record IssueLineVm(bool IsError, string Label, string Where, string Message, bool IsOk = false);
+
+    /// <summary>Một nhóm ô địa chỉ lấy từ cấu hình thiết bị (cài đặt chung của một loại, hoặc một thiết bị).</summary>
+    public sealed record DeviceAddressGroup(string Title, IReadOnlyList<FieldViewModel> Fields);
 }

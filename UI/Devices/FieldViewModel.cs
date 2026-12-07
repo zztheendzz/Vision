@@ -51,6 +51,9 @@ namespace UI.Devices
         public bool IsText => !IsBool && !IsChoice;
         public bool IsTerminator => Def.Kind == FieldKind.Terminator;
 
+        /// <summary>Ô địa chỉ bit / thanh ghi PLC. Các ô này chỉ hiện ở cửa sổ Bảng tín hiệu PLC (tab "Trong cấu hình thiết bị").</summary>
+        public bool IsAddress => Def.Kind == FieldKind.Address;
+
         /// <summary>Giá trị dạng chữ cho ô gõ và ô chọn. Giá trị sai vẫn được giữ để người dùng sửa, lỗi hiện bên cạnh.</summary>
         public string Text
         {

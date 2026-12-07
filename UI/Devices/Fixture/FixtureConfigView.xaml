@@ -253,24 +253,6 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
 
-                    <DataGridTemplateColumn Header="Thanh ghi KQ" Width="90">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding FieldMap[ResultReg].Text, UpdateSourceTrigger=LostFocus}" Style="{StaticResource CellBox}"
-                                         ToolTip="{Binding FieldMap[ResultReg].Error}" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <DataGridTemplateColumn Header="Bit có bản" Width="80">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding FieldMap[HasSampleBit].Text, UpdateSourceTrigger=LostFocus}" Style="{StaticResource CellBox}"
-                                         ToolTip="{Binding FieldMap[HasSampleBit].Error}" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
                     <DataGridTemplateColumn Header="Timeout test (s)" Width="100">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

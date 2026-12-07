@@ -124,9 +124,9 @@
                                 <StackPanel>
 
                                     <!-- Cài đặt chung (chỉ loại nào có mới hiện) -->
-                                    <StackPanel Visibility="{Binding HasGroupFields, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel Visibility="{Binding HasSettingsFields, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="Cài đặt chung" FontSize="15" FontWeight="SemiBold" Margin="0,8,0,0" />
-                                        <localDevices:FieldsEditor Fields="{Binding GroupFields}" />
+                                        <localDevices:FieldsEditor Fields="{Binding SettingsFields}" />
                                         <Button Content="Quét IP" Style="{StaticResource OutlineButton}"
                                             HorizontalAlignment="Left" Margin="190,8,0,0"
                                             Command="{Binding ScanIpCommand}"

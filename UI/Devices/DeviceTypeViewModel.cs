@@ -34,7 +34,13 @@ namespace UI.Devices
         public string Title => Schema.DisplayName;
         public ObservableCollection<DeviceViewModel> Devices { get; } = new();
         public IReadOnlyList<FieldViewModel> GroupFields { get; }
-        public bool HasGroupFields => GroupFields.Count > 0;
+
+        /// <summary>Cài đặt chung hiện ở cửa sổ Cấu hình kết nối: bỏ các ô địa chỉ PLC (gom về cửa sổ Bảng tín hiệu PLC).</summary>
+        public IReadOnlyList<FieldViewModel> SettingsFields { get; }
+        public bool HasSettingsFields => SettingsFields.Count > 0;
+
+        /// <summary>Các ô địa chỉ bit / thanh ghi PLC trong cài đặt chung của loại này (hiện ở cửa sổ Bảng tín hiệu PLC).</summary>
+        public IReadOnlyList<FieldViewModel> AddressFields { get; }
         public bool IsFixture => Schema.Type == DeviceType.Fixture;
 
         /// <summary>Tình trạng cổng nhận (đang nghe hay lý do chưa mở).</summary>
@@ -87,7 +93,9 @@ namespace UI.Devices
                 if (e.PropertyName == nameof(DeviceConfigViewModel.ListenerStatus)) OnPropertyChanged(nameof(ListenerStatus));
             };
 
-            CommonFields = GroupFields.Where(f => !f.Def.Key.StartsWith("Cmd.") && !f.Def.Key.StartsWith("Res.")).ToList();
+            SettingsFields = GroupFields.Where(f => !f.IsAddress).ToList();
+            AddressFields = GroupFields.Where(f => f.IsAddress).ToList();
+            CommonFields = SettingsFields.Where(f => !f.Def.Key.StartsWith("Cmd.") && !f.Def.Key.StartsWith("Res.")).ToList();
 
             if (schema.Type == DeviceType.Fixture)
             {

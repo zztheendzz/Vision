@@ -78,6 +78,7 @@ namespace UI.Main
             Roi = new RoiEditorViewModel(Editor, Properties);
             AutoCal = new AutoCalibrationViewModel(Devices.Manager, Run, dialogs, () => PlcMap?.Map);
             PlcMap = new PlcMapViewModel(Devices.Manager, dialogs);
+            PlcMap.AttachDevices(Devices);          // địa chỉ PLC trong cấu hình thiết bị cũng sửa ở cửa sổ Bảng tín hiệu
 
             // Chọn node nào trên đồ thị thì bảng thuộc tính hiển thị tham số của node đó
             Editor.SelectedNodeChanged += (_, _) => Properties.Node = Editor.SelectedNode;
@@ -238,7 +239,7 @@ namespace UI.Main
         private static VisionGraph BuildDemoGraph()
         {
             var g = new VisionGraph();
-  // rẽ nhánh
+            // rẽ nhánh
             return g;
         }
 
