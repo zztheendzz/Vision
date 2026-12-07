@@ -3,8 +3,13 @@ using Communication.Common.Transport;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using UI.Calibration;
+using UI.Run;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.RunAndDisplay
+namespace UI.Devices
 {
     /// <summary>
     /// Một ô nhập trên giao diện, sinh từ FieldDef. Đọc/ghi giá trị qua hai hàm get/set của chỗ chứa

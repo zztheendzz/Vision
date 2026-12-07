@@ -3,9 +3,12 @@ using System.Collections.ObjectModel;
 using Vision.Core;
 using Vision.Graph;
 using Vision.Tools.Abstractions;
-using UI.ViewModels.Graph;
 using UI.Common;
-namespace UI.ViewModels.ToolboxAndParam
+using UI.Graph;
+using UI.Toolbox;
+using UI.Fov;
+using UI.Main;
+namespace UI.Properties
 {
     /// <summary>
     /// Bảng thuộc tính: hiển thị các tham số của node đang được chọn trên đồ thị.

@@ -5,8 +5,10 @@ using System.Windows;
 using UI.Common;
 using Vision.Execution;
 using Vision.Graph;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Graph
+namespace UI.Graph
 {
     /// <summary>Bọc một VisionNode. Model là nguồn sự thật: vị trí ghi ngược vào model.</summary>
     public partial class NodeViewModel : ViewModelBase

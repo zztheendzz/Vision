@@ -5,8 +5,14 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices.Robot
 {
     /// <summary>Dữ liệu cho cửa sổ thả nổi "Robot + camera": chọn robot để điều khiển và camera để xem trực tiếp.</summary>
     public partial class RobotControlViewModel : ViewModelBase

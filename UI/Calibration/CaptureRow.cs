@@ -2,9 +2,13 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Common;
 using UI.Services;
 
-namespace UI.Models
+namespace UI.Calibration
 {
     /// <summary>Một hàng của bảng chụp: số liệu đã định dạng sẵn để hiện, "-" khi không đo được.</summary>
     public sealed class CaptureRow

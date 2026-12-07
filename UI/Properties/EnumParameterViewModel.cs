@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Text;
 using Vision.Core;
 using Vision.Graph;
+using UI.Toolbox;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Properties
 {
     /// <summary>Ô chọn từ danh sách, dùng cho tham số kiểu enum (ví dụ Convention, Shape). Không phải gõ tên.</summary>
     public sealed class EnumParameterViewModel : ParameterViewModel

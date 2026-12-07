@@ -6,7 +6,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using UI.ViewModels.Device;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Common;
 
 namespace UI.Services
 {

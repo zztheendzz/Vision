@@ -4,7 +4,11 @@ using System.Globalization;
 using System.Text;
 using Vision.Core;
 using Vision.Graph;
-namespace UI.ViewModels.ToolboxAndParam
+using UI.Toolbox;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
+namespace UI.Properties
 {
     /// <summary>Ô nhập chữ, dùng cho tham số kiểu chuỗi và kiểu số. Chữ được ép về đúng kiểu bởi ParamDef.Coerce.</summary>
     public sealed class TextParameterViewModel : ParameterViewModel

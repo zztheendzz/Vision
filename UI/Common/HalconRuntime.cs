@@ -4,7 +4,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 
-namespace UI.Runtime
+namespace UI.Common
 {
     /// <summary>
     /// Trỏ HALCON vào thư mục runtime đi kèm app (halcon-runtime cạnh file exe), để máy không cài HALCON vẫn chạy được.

@@ -11,9 +11,16 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using UI.Common;
-using UI.ViewModels.RunAndDisplay;
+using UI.Calibration;
+using UI.Run;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices
 {
     /// <summary>Một tab của một loại thiết bị: cài đặt chung + danh sách thiết bị + thêm / xóa.</summary>
     public partial class DeviceTypeViewModel : ViewModelBase

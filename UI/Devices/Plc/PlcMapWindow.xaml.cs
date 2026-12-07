@@ -11,9 +11,21 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using UI.ViewModels.Device;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Robot;
+using UI.Calibration;
+using UI.Converters;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Devices.Plc
 {
     /// <summary>Danh sách giá trị cho các cột chọn (Kiểu, Cách kích) trong lưới.</summary>
     public static class MapEnums

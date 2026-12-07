@@ -7,8 +7,10 @@ using Vision.Execution;
 using Vision.Geometry;
 using Vision.Graph;
 using Vision.Tools.Locate;
+using Machine.Calibration;
+using Machine.Records;
 
-namespace UI.Services
+namespace Machine.Cycle
 {
     /// <summary>Kết quả của một lần ghi độ bù, để hiện trong Output và thanh trạng thái.</summary>
     public sealed record DispatchResult(bool Attempted, bool Success, string Message);

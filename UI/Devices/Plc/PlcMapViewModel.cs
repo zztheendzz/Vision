@@ -11,9 +11,15 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using UI.Common;
-using UI.ViewModels.Graph;
+using UI.Graph;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices.Plc
 {
     /// <summary>
     /// Giao diện sửa bản đồ tín hiệu PLC của một máy (xem PlcMap).

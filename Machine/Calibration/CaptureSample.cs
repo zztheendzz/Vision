@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using Machine.Cycle;
+using Machine.Records;
 
-namespace UI.Services
+namespace Machine.Calibration
 {
     /// <summary>
     /// Một lần chụp + đo, để hiện thành hàng trong bảng: tọa độ robot ứng với tọa độ pixel của vật trong ảnh.

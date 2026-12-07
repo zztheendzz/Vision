@@ -13,12 +13,18 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Input;
 using UI.Common;
-using UI.Models;
-using UI.Services;
 using Vision.Calibration;
 using Vision.Geometry;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Devices;
+using UI.Run;
+using UI.Fov;
+using UI.Main;
+using UI.Services;
 
-namespace UI.ViewModels.RunAndDisplay
+namespace UI.Calibration
 {
     /// <summary>
     /// Hai chức năng điều khiển robot kết hợp camera:

@@ -10,8 +10,20 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Devices
 {
     /// <summary>
     /// Interaction logic for ConnectionsPanel.xaml

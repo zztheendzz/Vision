@@ -9,9 +9,25 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Common;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 using UI.Services;
 
-namespace UI.Views
+namespace UI.History
 {
     public enum HistoryLoginMode { Login, Setup }
 

@@ -6,8 +6,10 @@ using System.IO;
 using System.Text;
 using Vision.Calibration;
 using Vision.Geometry;
+using Machine.Cycle;
+using Machine.Records;
 
-namespace UI.Services
+namespace Machine.Calibration
 {
     /// <summary>Thông số một lần "đi tới vị trí chụp → đo vật → tính độ bù".</summary>
     public sealed record FixedShotOptions(

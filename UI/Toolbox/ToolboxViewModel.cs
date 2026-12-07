@@ -6,8 +6,11 @@ using System.Text;
 using UI.Common;
 using Vision.Tools.Abstractions;
 using Vision.Tools.Registry;
+using UI.Properties;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Toolbox
 {
     /// <summary>
     /// Danh sách tool để kéo thả. Tự lấy từ ToolRegistry, thêm tool mới vào registry thì toolbox tự có.

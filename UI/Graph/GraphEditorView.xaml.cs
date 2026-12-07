@@ -1,9 +1,22 @@
 ﻿
 using System.Windows;
 using System.Windows.Controls;
-using UI.ViewModels;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Graph
 {
     public partial class GraphEditorView : UserControl
     {

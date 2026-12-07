@@ -6,17 +6,27 @@ using Machine.Fov;
 using System.IO;
 using System.Text;
 using UI.Common;
-using UI.Services;
-using UI.ViewModels.Device;
-using UI.ViewModels.Graph;
-using UI.ViewModels.ROI;
-using UI.ViewModels.RunAndDisplay;
-using UI.ViewModels.ToolboxAndParam;
 using Vision.Calibration;
 using Vision.Graph;
 using Vision.Project;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Graph;
+using UI.Roi;
+using UI.Calibration;
+using UI.Run;
+using UI.Properties;
+using UI.Toolbox;
+using UI.Fov;
+using UI.Services;
 
-namespace UI.ViewModels
+namespace UI.Main
 {
     /// <summary>Gom các ViewModel và nối chúng với nhau.</summary>
     public partial class MainViewModel : ViewModelBase, IDisposable

@@ -2,8 +2,13 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using UI.Calibration;
+using UI.Devices;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.RunAndDisplay
+namespace UI.Run
 {
     /// <summary>
     /// Thứ cần vẽ lên một khung xem ảnh: ảnh nền + các đối tượng vẽ chồng (vùng, đường viền...).

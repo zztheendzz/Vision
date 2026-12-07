@@ -7,8 +7,10 @@ using System.Text.Json;
 using Vision.Execution;
 using Vision.Graph;
 using Vision.Runtime;
+using Machine.Calibration;
+using Machine.Cycle;
 
-namespace UI.Services
+namespace Machine.Records
 {
     /// <summary>
     /// Lưu ảnh và kết quả của mỗi lần chạy vào ổ đĩa (mặc định D:\VisionData). Mỗi ngày một thư mục:

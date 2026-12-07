@@ -12,10 +12,20 @@ using System.Collections.ObjectModel;
 using System.Text;
 using System.Windows.Threading;
 using UI.Common;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Calibration;
+using UI.Run;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 using UI.Services;
-using UI.ViewModels.RunAndDisplay;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices
 {
     /// <summary>
     /// Cấu hình kết nối: 6 tab theo loại thiết bị, mỗi tab thêm / đổi tên / xóa thiết bị.

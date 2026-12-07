@@ -9,8 +9,20 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Devices.Robot
 {
     public partial class RobotControlWindow : Window
     {
@@ -20,8 +32,8 @@ namespace UI.Views
             Control.IsFloating = true;
 
             // Mất focus giữa lúc đang giữ nút nhích thì dừng robot
-            Deactivated += (_, _) => (Control.DataContext as ViewModels.Device.DeviceViewModel)?.StopJog();
-            Closing += (_, _) => (Control.DataContext as ViewModels.Device.DeviceViewModel)?.StopJog();
+            Deactivated += (_, _) => (Control.DataContext as DeviceViewModel)?.StopJog();
+            Closing += (_, _) => (Control.DataContext as DeviceViewModel)?.StopJog();
         }
     }
 }

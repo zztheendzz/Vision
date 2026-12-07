@@ -1,8 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using UI.Properties;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Toolbox
 {
     /// <summary>Một nhóm tool trong toolbox (ví dụ "Nguồn dữ liệu", "Xử lý ảnh").</summary>
     public sealed class ToolboxGroupViewModel

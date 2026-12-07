@@ -9,9 +9,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using UI.Common;
-using UI.Services;
-using UI.ViewModels.Device;
-using UI.ViewModels.Graph;
 using Vision.Core;
 using Vision.Execution;
 using Vision.Geometry;
@@ -19,8 +16,20 @@ using Vision.Graph;
 using Vision.Runtime;
 using Vision.Services;
 using Vision.Tools.Bases;
+using Machine.Calibration;
+using Machine.Records;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Graph;
+using UI.Calibration;
+using UI.Fov;
+using UI.Main;
+using UI.Services;
 
-namespace UI.ViewModels.RunAndDisplay
+namespace UI.Run
 {
     /// <summary>
     /// Chạy thử đồ thị ngay trên giao diện và hiển thị kết quả:

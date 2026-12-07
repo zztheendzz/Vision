@@ -11,9 +11,20 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
-using UI.ViewModels.RunAndDisplay;
+using UI.Calibration;
+using UI.Run;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Devices
 {
     /// <summary>Hiển thị một danh sách FieldViewModel thành các ô nhập, gom theo Section.</summary>
     public partial class FieldsEditor : UserControl

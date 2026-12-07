@@ -2,11 +2,22 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using UI.ViewModels.ToolboxAndParam;
+using UI.Properties;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Run;
+using UI.TestJobs;
 
 
 
-namespace UI.Views
+namespace UI.Toolbox
 {
     public partial class ToolboxPanel : UserControl
     {

@@ -1,8 +1,12 @@
 ﻿
 using Vision.Core;
 using Vision.Graph;
+using UI.Toolbox;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Properties
 {
     /// <summary>Ô tích bật/tắt, dùng cho tham số kiểu bool.</summary>
 

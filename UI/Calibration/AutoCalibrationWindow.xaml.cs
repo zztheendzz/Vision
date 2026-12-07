@@ -9,8 +9,19 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using UI.ViewModels.RunAndDisplay;
-namespace UI.Views
+using UI.Devices;
+using UI.Run;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.TestJobs;
+using UI.Toolbox;
+namespace UI.Calibration
 {
     public partial class AutoCalibrationWindow : Window
     {
@@ -21,7 +32,7 @@ namespace UI.Views
             // Bảng chụp tự cuộn tới dòng mới nhất
             DataContextChanged += (_, e) =>
             {
-                if (e.NewValue is ViewModels.RunAndDisplay.AutoCalibrationViewModel vm)
+                if (e.NewValue is AutoCalibrationViewModel vm)
                     vm.Captures.CollectionChanged += (_, args) =>
                     {
                         if (args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add || args.NewItems is not { Count: > 0 })
@@ -39,7 +50,7 @@ namespace UI.Views
             // Robot đang tự chạy thì không cho đóng cửa sổ: phải bấm Dừng trước
             Closing += (_, e) =>
             {
-                if (DataContext is ViewModels.RunAndDisplay.AutoCalibrationViewModel { CanClose: false })
+                if (DataContext is AutoCalibrationViewModel { CanClose: false })
                 {
                     MessageBox.Show(this, "Robot đang chạy. Bấm Dừng rồi mới đóng cửa sổ.", "Đang chạy",
                         MessageBoxButton.OK, MessageBoxImage.Information);

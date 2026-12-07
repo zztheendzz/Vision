@@ -1,14 +1,15 @@
-﻿<UserControl x:Class="UI.Views.FixtureConfigView"
+﻿<UserControl x:Class="UI.Devices.Fixture.FixtureConfigView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
-             xmlns:local="clr-namespace:UI.Views"
+             xmlns:local="clr-namespace:UI.Devices.Fixture"
+             xmlns:localConverters="clr-namespace:UI.Converters"
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
-        <local:CountToVisibilityConverter x:Key="CountToVis" />
+        <localConverters:CountToVisibilityConverter x:Key="CountToVis" />
 
         <!-- Bảng tối (theme chung chưa có kiểu cho DataGrid) -->
         <Style TargetType="{x:Type DataGrid}">

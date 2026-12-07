@@ -4,9 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
-using UI.ViewModels.Graph;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Graph
+namespace UI.Graph
 {
 
     /// <summary>Dây đang kéo dở. Thả lên cổng khác thì nhờ GraphEditorViewModel nối thật.</summary>

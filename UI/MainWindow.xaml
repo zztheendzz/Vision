@@ -7,8 +7,12 @@
         mc:Ignorable="d"
         Title="Vision Tool Editor - Visual Studio Style"
         Style="{StaticResource VsWindow}"
-        xmlns:views="clr-namespace:UI.Views" 
-        xmlns:viewmodels="clr-namespace:UI.ViewModels"
+        xmlns:views="clr-namespace:UI.Properties"
+        xmlns:viewsToolbox="clr-namespace:UI.Toolbox"
+        xmlns:viewsRun="clr-namespace:UI.Run"
+        xmlns:viewsDevices="clr-namespace:UI.Devices"
+        xmlns:viewsGraph="clr-namespace:UI.Graph" 
+        xmlns:viewmodels="clr-namespace:UI.Main"
         d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel}"
         Height="850"
         Width="1450"
@@ -193,7 +197,7 @@
                     <RowDefinition Height="4" />
                     <RowDefinition Height="2*" MinHeight="120" />
                 </Grid.RowDefinitions>
-                <views:ToolboxPanel Grid.Row="0" />
+                <viewsToolbox:ToolboxPanel Grid.Row="0" />
                 <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" />
                 <views:PropertiesPanel Grid.Row="2" />
             </Grid>
@@ -210,7 +214,7 @@
 
                 <TabControl Grid.Row="0">
                     <TabItem Header="Graph1.vgraph">
-                        <views:GraphEditorView />
+                        <viewsGraph:GraphEditorView />
                     </TabItem>
                 </TabControl>
 
@@ -227,7 +231,7 @@
                     </TabItem>
 
                     <TabItem Header="Kết nối">
-                        <views:ConnectionsPanel />
+                        <viewsDevices:ConnectionsPanel />
                     </TabItem>
 
                     <TabItem Header="Giao tiếp">
@@ -336,13 +340,13 @@
                     <RowDefinition Height="4" />
                     <RowDefinition Height="*" MinHeight="120" />
                 </Grid.RowDefinitions>
-                <views:ImageViewerPanel Grid.Row="0" Title="Ảnh gốc" Display="{Binding Run.Original}"
+                <viewsRun:ImageViewerPanel Grid.Row="0" Title="Ảnh gốc" Display="{Binding Run.Original}"
                                        Roi="{Binding Roi.OriginalRoi}" RoiChangedCommand="{Binding Roi.ApplyCommand}"
                                        EraseAreas="{Binding Roi.OriginalErase}" EraseCommand="{Binding Roi.AddEraseAreaCommand}"
                                        OverlayAreas="{Binding Roi.OriginalSketchOverlay}"
                                        ClearEraseCommand="{Binding Roi.ClearEraseAreasCommand}" />
                 <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" />
-                <views:ImageViewerPanel Grid.Row="2" Title="Ảnh xử lý" Display="{Binding Run.Processed}"
+                <viewsRun:ImageViewerPanel Grid.Row="2" Title="Ảnh xử lý" Display="{Binding Run.Processed}"
                                        RoiToggleLabel="Vẽ ROI ở đây" RoiToggleChecked="{Binding Roi.OnProcessed, Mode=TwoWay}"
                                        Roi="{Binding Roi.ProcessedRoi}" RoiChangedCommand="{Binding Roi.ApplyCommand}"
                                        EraseAreas="{Binding Roi.ProcessedSketch}" EraseCommand="{Binding Roi.AddSketchAreaCommand}"

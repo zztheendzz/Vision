@@ -4,13 +4,15 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
-using UI.ViewModels.Graph;
-using UI.ViewModels.ROI;
-using UI.ViewModels.ToolboxAndParam;
 using Vision.Tools.Abstractions;
 using Vision.Tools.Locate;
+using UI.Graph;
+using UI.Properties;
+using UI.Toolbox;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ROI
+namespace UI.Roi
 {
     /// <summary>
     /// Cầu nối giữa khung ảnh và tham số ROI của node đang chọn.

@@ -4,8 +4,11 @@ using System.Text;
 using Vision.Graph;
 using Vision.Tools.Abstractions;
 using Vision.Tools.Locate;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ROI
+namespace UI.Roi
 {
     /// <summary>
     /// Hình học ROI dạng dữ liệu thuần (pixel, góc theo độ), dùng để trao đổi giữa khung ảnh và tham số của node.

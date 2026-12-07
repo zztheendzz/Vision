@@ -5,8 +5,11 @@ using System.Text;
 using UI.Common;
 using Vision.Core;
 using Vision.Graph;
+using UI.Toolbox;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Properties
 {
     /// <summary>
     /// Một tham số của node trên bảng thuộc tính. Lớp gốc cho từng kiểu ô nhập (chữ/số, bật/tắt).

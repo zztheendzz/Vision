@@ -2,8 +2,10 @@
 using System.Windows;
 using UI.Common;
 using Vision.Graph;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Graph
+namespace UI.Graph
 {
     public partial class ConnectorViewModel:ViewModelBase
     {

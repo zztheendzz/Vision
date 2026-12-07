@@ -5,8 +5,14 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices.Fixture
 {
     /// <summary>Một slot (ô test hàng) trong khuôn: trạng thái, thanh ghi PLC của slot, có bản hay không.</summary>
     public partial class SlotViewModel : ViewModelBase

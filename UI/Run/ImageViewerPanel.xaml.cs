@@ -2,11 +2,22 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using UI.ViewModels.ROI;
-using UI.ViewModels.RunAndDisplay;
 using Vision.Tools.Locate;
+using UI.Roi;
+using UI.Calibration;
+using UI.Devices;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.TestJobs;
+using UI.Toolbox;
 
-namespace UI.Views
+namespace UI.Run
 {
     /// <summary>
     /// Khung xem ảnh Halcon. Chỉ VẼ những gì ImageDisplay mô tả, không sở hữu và không Dispose gì.

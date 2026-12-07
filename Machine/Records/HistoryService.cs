@@ -1,13 +1,16 @@
 ﻿using Communication.Fixtures;
-using History.Model;
-using History.service;
+
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Vision.Runtime;
+using Machine.Calibration;
+using Machine.Cycle;
+using History.service;
+using History.Model;
 
-namespace UI.Services
+namespace Machine.Records
 {
     /// <summary>
     /// Điểm ghi lịch sử chung của app: %AppData%/VisionGraph/History/yyyy-MM-dd/data.db.

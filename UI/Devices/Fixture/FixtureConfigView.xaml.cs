@@ -4,11 +4,22 @@ using System.Windows;
 using System.Windows.Controls;
 
 using System.Windows.Input;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Calibration;
+using UI.Run;
+using UI.Converters;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.TestJobs;
+using UI.Toolbox;
 
-using UI.ViewModels.Device;
-using UI.ViewModels.RunAndDisplay;
 
-namespace UI.Views
+namespace UI.Devices.Fixture
 {
     /// <summary>Tab "Khuôn test": cài đặt chung gọn, bảng tất cả khuôn (sửa tại chỗ), trạng thái từng slot, nhật ký, bảng lệnh và bảng kết quả slot.</summary>
     public partial class FixtureConfigView : UserControl

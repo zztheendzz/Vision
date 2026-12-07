@@ -10,8 +10,9 @@ using System.Text;
 using System.Windows.Controls.Primitives;
 using UI.Common;
 using Vision.Graph;
+using UI.Main;
 
-namespace UI.ViewModels
+namespace UI.Fov
 {
     /// <summary>Cửa sổ "Bảng FOV": mỗi số FOV (thanh ghi PLC) gắn với camera, file mẫu, file hiệu chuẩn.</summary>
     public partial class FovTableViewModel : ViewModelBase

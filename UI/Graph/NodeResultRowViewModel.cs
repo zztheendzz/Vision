@@ -4,8 +4,11 @@ using System.Text;
 using Vision.Core;
 using Vision.Execution;
 using Vision.Graph;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Graph
+namespace UI.Graph
 {
     /// <summary>Một dòng ở tab "Kết quả": chỉ chứa chữ, an toàn để giữ lâu (không giữ object Halcon).</summary>
     public sealed class NodeResultRowViewModel

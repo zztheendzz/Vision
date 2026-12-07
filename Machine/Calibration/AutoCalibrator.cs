@@ -5,8 +5,10 @@ using System.Collections.Generic;
 using System.Text;
 using Vision.Calibration;
 using Vision.Geometry;
+using Machine.Cycle;
+using Machine.Records;
 
-namespace UI.Services
+namespace Machine.Calibration
 {
     /// <summary>
     /// Thông số một lần hiệu chuẩn tự động.

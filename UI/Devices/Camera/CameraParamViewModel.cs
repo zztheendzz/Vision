@@ -4,8 +4,14 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices.Camera
 {
     /// <summary>
     /// Một thông số camera chỉnh bằng thanh trượt khi xem trực tiếp (phơi sáng, gain, gamma...).

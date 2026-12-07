@@ -1,9 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
-using UI.ViewModels.RunAndDisplay;
+using UI.Calibration;
+using UI.Devices;
+using UI.Run;
+using UI.Devices.Camera;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices.Fixture
 {
     /// <summary>Một dòng bảng lệnh khuôn test: lệnh gửi và hai mẫu trả lời (sửa trực tiếp trong bảng).</summary>
     public sealed class FixtureCommandRow

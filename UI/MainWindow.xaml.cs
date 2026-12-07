@@ -1,8 +1,24 @@
 ﻿
 using System.Windows;
+using Machine.Calibration;
+using Machine.Cycle;
+using Machine.Records;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 using UI.Services;
-using UI.ViewModels;
-using UI.Views;
 
 
 namespace UI
@@ -58,7 +74,7 @@ namespace UI
         }
 
         /// <summary>Mở cửa sổ thả nổi "Robot + camera" (chỉ một cửa sổ). Không khóa cửa sổ chính, kéo đặt cạnh ảnh được.</summary>
-        public void OpenRobotControl(ViewModels.Device.DeviceViewModel? robot = null)
+        public void OpenRobotControl(DeviceViewModel? robot = null)
         {
             if (_robotWindow != null)
             {
@@ -69,7 +85,7 @@ namespace UI
             _robotWindow = new RobotControlWindow
             {
                 Owner = this,
-                DataContext = new ViewModels.Device.RobotControlViewModel(_viewModel.Devices, robot)
+                DataContext = new RobotControlViewModel(_viewModel.Devices, robot)
             };
             _robotWindow.Closed += (_, _) => _robotWindow = null;
             _robotWindow.Show();
@@ -115,7 +131,7 @@ namespace UI
             var window = new FovTableWindow
             {
                 Owner = this,
-                DataContext = new ViewModels.FovTableViewModel(_viewModel.FovTable, _viewModel.Devices.Manager, _viewModel.Editor.Model.Nodes)
+                DataContext = new FovTableViewModel(_viewModel.FovTable, _viewModel.Devices.Manager, _viewModel.Editor.Model.Nodes)
             };
             window.ShowDialog();
         }

@@ -4,8 +4,10 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Machine.Calibration;
+using Machine.Cycle;
 
-namespace UI.Services
+namespace Machine.Records
 {
     public enum HistoryAccessResult
     {

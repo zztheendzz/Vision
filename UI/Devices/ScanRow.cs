@@ -3,8 +3,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices
 {
     /// <summary>Một khuôn tìm thấy khi quét, kèm ô chọn để thêm / cập nhật vào danh sách khuôn.</summary>
     public partial class ScanRow : ObservableObject

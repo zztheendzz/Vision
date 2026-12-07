@@ -2,8 +2,12 @@
 using System.Collections.Generic;
 using System.Text;
 using Vision.Tools.Abstractions;
+using UI.Properties;
+using UI.Common;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.ToolboxAndParam
+namespace UI.Toolbox
 {
     /// <summary>Một tool trong toolbox. Khi kéo thả, chỉ ToolId được mang đi.</summary>
     public sealed class ToolboxItemViewModel

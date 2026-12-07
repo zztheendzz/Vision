@@ -1,8 +1,20 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
 
-namespace UI.Views
+namespace UI.Devices
 {
     /// <summary>
     /// Thẻ kết nối dùng lại cho mọi thiết bị. Các thuộc tính dưới đây cho phép khai báo trong XAML:

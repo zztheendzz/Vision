@@ -12,11 +12,17 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows.Controls;
 using UI.Common;
-using UI.Models;
-using UI.ViewModels.RunAndDisplay;
 using Vision.Graph;
+using UI.Calibration;
+using UI.Run;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Device
+namespace UI.Devices
 {
     /// <summary>
     /// Một thiết bị trên giao diện: tên (đổi được), bật/tắt, PLC nguồn, các ô thuộc tính sinh từ schema,

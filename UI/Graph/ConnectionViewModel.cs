@@ -2,10 +2,12 @@
 using System.Collections.Generic;
 using System.Text;
 using UI.Common;
-using UI.Models;
 using Vision.Graph;
+using UI.Calibration;
+using UI.Fov;
+using UI.Main;
 
-namespace UI.ViewModels.Graph
+namespace UI.Graph
 {
     public class ConnectionViewModel: ViewModelBase
     {

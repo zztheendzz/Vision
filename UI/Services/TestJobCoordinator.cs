@@ -6,7 +6,16 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using UI.ViewModels.Device;
+using UI.Devices;
+using UI.Devices.Camera;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using Machine.Calibration;
+using Machine.Cycle;
+
+using UI.Common;
+using Machine.Records;
 
 namespace UI.Services
 {

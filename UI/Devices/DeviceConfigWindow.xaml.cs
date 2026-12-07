@@ -1,9 +1,21 @@
 ﻿
 using System.Windows;
 using System.Windows.Controls;
+using UI.Calibration;
+using UI.Converters;
+using UI.Devices.Fixture;
+using UI.Devices.Plc;
+using UI.Devices.Robot;
+using UI.Fov;
+using UI.Graph;
+using UI.History;
+using UI.Properties;
+using UI.Run;
+using UI.TestJobs;
+using UI.Toolbox;
 
 
-namespace UI.Views
+namespace UI.Devices
 {
     public partial class DeviceConfigWindow : Window
     {
@@ -14,14 +26,14 @@ namespace UI.Views
             // Cửa sổ mất focus hoặc bị khóa giữa lúc đang giữ nút thì dừng robot
             Deactivated += (_, _) =>
             {
-                if (DataContext is ViewModels.Device.DeviceConfigViewModel root)
+                if (DataContext is DeviceConfigViewModel root)
                     foreach (var d in root.Devices) d.StopJog();
             };
 
             // Đóng khi còn thay đổi chưa lưu: hỏi Lưu / Không lưu / Hủy
             Closing += (_, e) =>
             {
-                if (DataContext is not ViewModels.Device.DeviceConfigViewModel vm || !vm.IsDirty) return;
+                if (DataContext is not DeviceConfigViewModel vm || !vm.IsDirty) return;
 
                 var answer = MessageBox.Show(this, "Cấu hình thiết bị có thay đổi chưa lưu. Lưu lại?", "Xác nhận",
                     MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
