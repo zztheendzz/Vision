@@ -60,7 +60,7 @@ namespace UI.Run
         private GraphRunResult? _lastRun;
         private AutoRun? _auto;                     // ảnh chụp cài đặt lúc bật tự động; luồng nền của VisionCycle chỉ đọc cái này
         private FixtureHandshakeRunner? _fixtureHs;
-        private VisionCycle? _cycle;                // khác null = đang tự động (kể cả đang tắt dở)
+        private readonly AutoController _autoCtl;   // bật/tắt chu kỳ tự động (Machine)
 
         // ================= THUỘC TÍNH HIỂN THỊ =================
 
@@ -85,7 +85,7 @@ namespace UI.Run
         public string AutoButtonText => IsAuto ? "\u25A0 Dừng tự động" : "\u25B6 Tự động";
 
         /// <summary>Đang chạy tự động. MainWindow dùng để không cho đóng app khi đang chạy.</summary>
-        public bool IsAutoRunning => _cycle != null;
+        public bool IsAutoRunning => _autoCtl.IsRunning;
 
         /// <summary>
         /// Cấu hình khuôn test; đặt thì chạy tự động còn chạy thêm bắt tay robot–khuôn (bit M739 / M740).
@@ -179,6 +179,9 @@ namespace UI.Run
             _dialogs = dialogs;
             _runner = new GraphRunner(dispatcher);
             _capture = new CameraCapture(devices);
+            _autoCtl = new AutoController(devices, PostLog);
+            _autoCtl.StateChanged += OnCycleStateChanged;
+            _autoCtl.Faulted += OnCycleFaulted;
             _ui = SynchronizationContext.Current ?? new SynchronizationContext();
 
             Results.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasResults));
@@ -555,7 +558,7 @@ namespace UI.Run
         [RelayCommand]
         private async Task ToggleAutoAsync()
         {
-            if (_cycle != null)
+            if (_autoCtl.IsRunning)
             {
                 await StopAutoAsync("Đã tắt chế độ tự động.");
                 return;
@@ -567,43 +570,6 @@ namespace UI.Run
                 _dialogs.ShowError("Đồ thị trống, chưa có gì để chạy.");
                 return;
             }
-            if (FovTable == null)
-            {
-                _dialogs.ShowError("Chưa nạp bảng FOV.");
-                return;
-            }
-
-            var plcs = _devices.ConnectedPlcs();
-            if (plcs.Count == 0)
-            {
-                _dialogs.ShowError("Chưa có PLC nào kết nối.");
-                return;
-            }
-            var (plcConfig, plc) = plcs[0];
-
-            AutoSettings settings;
-            try
-            {
-                settings = AutoSettings.FromConfig(plcConfig);
-            }
-            catch (Exception ex)
-            {
-                _dialogs.ShowError("Đọc cài đặt PLC lỗi: " + ex.Message);
-                return;
-            }
-
-            // Line trigger lấy theo cài đặt HIỆN TẠI của từng camera (không phải lúc kết nối),
-            // để đổi line trong cài đặt xong bật tự động là dùng line mới, không cần kết nối lại.
-            var connected = _devices.ConnectedCameras();
-            foreach (var (config, camera) in connected)
-            {
-                string line = config.GetString("TriggerLine").Trim();
-                camera.HardwareLine = line.Length > 0 ? line : "Line0";
-            }
-
-            var cameras = connected
-                .Select(c => (Name: c.Config.Name, Camera: (ICameraDriver)c.Camera))
-                .ToList();
 
             // Chụp lại cài đặt MỘT LẦN: lượt tự động chạy trên luồng nền, không đọc thuộc tính giao diện
             _auto = new AutoRun(
@@ -612,20 +578,14 @@ namespace UI.Run
                 _devices.CameraNames.FirstOrDefault(),
                 SaveResults ? SaveFolder : null);
 
-            var cycle = new VisionCycle(plc, cameras, settings, FovTable, ProcessFrameAsync, PostLog);
-            cycle.StateChanged += OnCycleStateChanged;
-            cycle.Faulted += OnCycleFaulted;
-
-            string? error = cycle.Start(Mode);
+            // Kiểm tra PLC / bảng FOV / camera, đặt line trigger, bật VisionCycle (Machine.Cycle.AutoController)
+            string? error = _autoCtl.Start(Mode, FovTable, ProcessFrameAsync);
             if (error != null)
             {
-                cycle.StateChanged -= OnCycleStateChanged;
-                cycle.Faulted -= OnCycleFaulted;
                 _auto = null;
-                _dialogs.ShowError("Chưa bật được tự động:\n\n" + error);
+                _dialogs.ShowError(error);
                 return;
             }
-            _cycle = cycle;
             _editor.IsLocked = true;                // khóa đồ thị ngay: luồng nền đang đọc nó
 
             if (FixtureRoot != null)
@@ -640,8 +600,8 @@ namespace UI.Run
                 }
             }
 
-            StatusText = $"Tự động (chạy thật): chờ hardware trigger – {string.Join(", ", cameras.Select(c => c.Name))}";
-            AppendLog($"--- Bật chạy tự động {DateTime.Now:HH:mm:ss} (hardware trigger, PLC {settings.PlcName}) ---");
+            StatusText = $"Tự động (chạy thật): chờ hardware trigger – {string.Join(", ", _autoCtl.CameraNames)}";
+            AppendLog($"--- Bật chạy tự động {DateTime.Now:HH:mm:ss} (hardware trigger, PLC {_autoCtl.PlcName}) ---");
         }
 
         private FixtureHandshakeRunner CreateFixtureHandshake(DeviceConfigViewModel root)
@@ -649,7 +609,7 @@ namespace UI.Run
             var hs = new FixtureHandshakeRunner(root, PostLog);
             hs.Stopped += reason => _ui.Post(async _ =>
             {
-                if (_cycle == null) return;
+                if (!_autoCtl.IsRunning) return;
                 await StopAutoAsync("Tự động DỪNG (khuôn test): " + reason);
                 _dialogs.ShowError("Bắt tay robot–khuôn đã dừng:\n" + reason);
             }, null);
@@ -659,16 +619,13 @@ namespace UI.Run
         /// <summary>Tắt tự động: chờ lượt đang chạy xong (VisionCycle lo), tắt bắt tay khuôn. Gọi trên UI thread.</summary>
         private async Task StopAutoAsync(string message)
         {
-            var cycle = _cycle;
-            _cycle = null;                          // từ đây ToggleAuto coi như đã tắt, không tắt hai lần
+            bool wasRunning = _autoCtl.IsRunning;
             _fixtureHs?.Stop();
 
-            if (cycle != null)
+            if (wasRunning)
             {
                 StatusText = "Đang tắt tự động (chờ lượt đang chạy xong)...";
-                await cycle.StopAsync();            // chờ lượt đang chạy (luồng nền) xong
-                cycle.StateChanged -= OnCycleStateChanged;
-                cycle.Faulted -= OnCycleFaulted;
+                await _autoCtl.StopAsync();         // chờ lượt đang chạy (luồng nền) xong; gọi hai lần cũng không sao
             }
             _auto = null;
 
@@ -685,7 +642,7 @@ namespace UI.Run
             if (!IsRunning) _editor.IsLocked = IsAuto;
         }, null);
 
-        /// <summary>VisionCycle tự tắt vì lỗi (camera ngừng lấy ảnh, mất PLC...).</summary>
+        /// <summary>Chu kỳ tự động tự tắt vì lỗi (camera ngừng lấy ảnh, mất PLC...). Bắn từ luồng nền.</summary>
         private void OnCycleFaulted(string reason) => _ui.Post(async _ =>
         {
             await StopAutoAsync("Tự động DỪNG: " + reason);
@@ -922,13 +879,7 @@ namespace UI.Run
         public void Dispose()
         {
             // Cố tắt tự động (trả trigger camera). Tối đa 3 s: không treo lúc đóng app.
-            var cycle = _cycle;
-            _cycle = null;
-            if (cycle != null)
-            {
-                try { Task.Run(() => cycle.StopAsync()).Wait(TimeSpan.FromSeconds(3)); }
-                catch { }
-            }
+            _autoCtl.Stop(TimeSpan.FromSeconds(3));
             _fixtureHs?.Dispose();
             _cts?.Cancel();
             ClearDisplay();
