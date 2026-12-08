@@ -33,6 +33,26 @@ namespace Machine.Run
         RunVerdict? SavedVerdict,
         string? SaveError);
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     /// <summary>
     /// Chạy đồ thị cho MỘT lượt, không dính giao diện: dùng chung cho chạy tay, học mẫu, đo vị trí (calib) và chạy tự động.
     ///

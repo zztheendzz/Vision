@@ -472,19 +472,29 @@ namespace UI.Run
         }
 
         /// <summary>
-        /// Chụp một ảnh từ camera đang nối, chạy đồ thị (chạy thử: không điều khiển thiết bị) rồi lấy Pose của
-        /// node FindShape đầu tiên. Dùng cho hiệu chuẩn tự động và "chụp tại vị trí cố định". Trả null nếu không thấy vật.
-        /// Ném InvalidOperationException nếu đang chạy, đồ thị không có FindShape, hoặc FindShape lỗi cấu hình/hệ thống.
+        /// Đo vị trí vật theo FOV, dùng cho hiệu chuẩn tự động, chụp tại vị trí cố định và dạy vị trí chuẩn.
+        /// Lập kế hoạch như chạy tay (GraphRunner.Plan): chỉ chụp camera mà bảng FOV gán cho FOV này,
+        /// dùng file mẫu riêng của FOV đó, chạy thử (DryRun, không ghi PLC), rồi lấy Pose của node Find Shape
+        /// NẰM TRÊN NHÁNH camera đó. Bảng FOV trống thì như cũ: chụp mọi camera, mọi nhánh.
+        /// Trả null nếu không thấy vật. Ném InvalidOperationException nếu đang chạy, FOV chưa khai báo / đang tắt,
+        /// nhánh không có Find Shape, hoặc Find Shape lỗi cấu hình/hệ thống.
         /// Không chạm vào bảng kết quả hay ảnh đang hiển thị.
         /// </summary>
-        public async Task<Pose2D?> MeasurePoseAsync(CancellationToken ct)
+        public async Task<Pose2D?> MeasurePoseAsync(int fov, CancellationToken ct)
         {
             if (IsRunning || IsAuto)
                 throw new InvalidOperationException("Đồ thị đang chạy, chưa đo được lúc này.");
 
             var graph = _editor.Model;
-            var node = graph.Nodes.FirstOrDefault(n => n.ToolName == "FindShape")
-                       ?? throw new InvalidOperationException("Đồ thị không có node Find Shape để đo vị trí vật.");
+            if (!graph.Nodes.Any(n => n.ToolName == "FindShape"))
+                throw new InvalidOperationException("Đồ thị không có node Find Shape để đo vị trí vật.");
+
+            var plan = GraphRunner.Plan(
+                graph, RunMode.DryRun, fov, FovTable, _devices.CameraNames.FirstOrDefault(),
+                needDisplay: false);
+            if (plan.Error != null)
+                throw new InvalidOperationException(plan.Error + ". Mở Công cụ > Bảng FOV để khai báo.");
+            var options = plan.Options!;
 
             IsRunning = true;
             _editor.IsLocked = true;
@@ -493,17 +503,19 @@ namespace UI.Run
 
             try
             {
-                sources = await GrabFromCamerasAsync(ct);
+                // Chỉ chụp camera của FOV này (null = bảng FOV trống: mọi camera)
+                sources = await GrabCamerasAsync(ct, plan.OnlyCamera);
 
-                var options = new RunOptions { Mode = RunMode.DryRun, NeedDisplay = false };
                 run = await GraphRunner.ExecuteAsync(graph, options, sources, new UiLogger(PostLog), null, ct);
 
+                var node = PickMeasureNode(graph, run, options, fov);
+
                 if (!run.Nodes.TryGetValue(node.Id, out var nodeRun) || nodeRun.Result == null)
-                    throw new InvalidOperationException("Node Find Shape không chạy.");
+                    throw new InvalidOperationException($"Node Find Shape '{NodeLabel(node)}' không chạy (FOV {fov}).");
 
                 var status = nodeRun.Result.Status;
                 if (status is ResultStatus.ConfigError or ResultStatus.SystemError)
-                    throw new InvalidOperationException($"Find Shape bị lỗi: {nodeRun.Message}");
+                    throw new InvalidOperationException($"Find Shape '{NodeLabel(node)}' bị lỗi: {nodeRun.Message}");
                 if (status != ResultStatus.Ok)
                     return null;
 
@@ -519,6 +531,35 @@ namespace UI.Run
                 IsRunning = false;
             }
         }
+
+        /// <summary>
+        /// Chọn node Find Shape để đo: chỉ xét node trên nhánh camera của FOV (không OffBranch).
+        /// Nhiều node thì ưu tiên node có dòng trong bảng FOV của FOV này (đường dẫn mẫu riêng);
+        /// vẫn còn nhiều thì lấy node đầu tiên và ghi cảnh báo vào log.
+        /// </summary>
+        private VisionNode PickMeasureNode(VisionGraph graph, GraphRunResult run, RunOptions options, int fov)
+        {
+            var onBranch = graph.Nodes
+                .Where(n => n.ToolName == "FindShape")
+                .Where(n => !(run.Nodes.TryGetValue(n.Id, out var nr) && nr.OffBranch))
+                .ToList();
+
+            if (onBranch.Count == 0)
+                throw new InvalidOperationException(
+                    $"Không có node Find Shape nào trên nhánh camera '{options.ActiveCamera}' của FOV {fov}.");
+
+            if (onBranch.Count == 1) return onBranch[0];
+
+            var inTable = onBranch.Where(n => options.NodePaths.ContainsKey(n.Id)).ToList();
+            var pool = inTable.Count > 0 ? inTable : onBranch;
+            if (pool.Count > 1)
+                PostLog($"[đo - CẢNH BÁO] FOV {fov} có {pool.Count} node Find Shape, dùng '{NodeLabel(pool[0])}'. " +
+                        "Nên để mỗi FOV chỉ một Find Shape đo mốc, hoặc chỉ khai báo node đó trong bảng FOV.");
+            return pool[0];
+        }
+
+        private static string NodeLabel(VisionNode node)
+            => string.IsNullOrWhiteSpace(node.Description) ? node.ToolName : node.Description.Trim();
 
         /// <summary>Dòng log và phần thêm vào thanh trạng thái sau bước "kết luận, ghi độ bù, lưu". Dùng chung chạy tay và tự động.</summary>
         private static (List<string> Lines, string StatusSuffix) DescribeFinish(RunFinish fin)

@@ -62,6 +62,9 @@ namespace UI.Calibration
         /// <summary>Đường dẫn file hiệu chuẩn thật sau khi thay {FOV}.</summary>
         public string ResolvedCalibrationPath
             => CalibrationPath.Replace("{FOV}", Fov.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Đo theo FOV đang chọn ở ô FOV: đúng camera, đúng mẫu theo bảng FOV.</summary>
+        private Task<Pose2D?> MeasureAtFov(CancellationToken ct) => _run.MeasurePoseAsync(Fov, ct);
         /// <summary>Bảng các lần chụp: tọa độ robot và tọa độ ảnh tương ứng. Xóa khi bắt đầu lượt mới.</summary>
         public System.Collections.ObjectModel.ObservableCollection<CaptureRow> Captures { get; } = new();
 
@@ -343,7 +346,7 @@ namespace UI.Calibration
                 AppendLog($"=== Hiệu chuẩn tự động {DateTime.Now:HH:mm:ss} ===");
 
                 using var captureScope = BeginCaptureMode();
-                var result = await AutoCalibrator.RunAsync(robot, _run.MeasurePoseAsync, plan, _progress, ct, _onSample);
+                var result = await AutoCalibrator.RunAsync(robot, MeasureAtFov, plan, _progress, ct, _onSample);
 
                 foreach (string w in result.Warnings) AppendLog("[cảnh báo] " + w);
                 AppendLog((result.Success ? "[xong] " : "[không lưu] ") + result.Message);
@@ -422,7 +425,7 @@ namespace UI.Calibration
                 OffsetSender? send = null;
                 if (SendToPlc) send = SendOffsetToPlcAsync;
                 using var captureScope = BeginCaptureMode();
-                var result = await FixedShotPicker.RunAsync(robot, _run.MeasurePoseAsync, options, send, _progress, ct, _onSample);
+                var result = await FixedShotPicker.RunAsync(robot, MeasureAtFov, options, send, _progress, ct, _onSample);
 
                 AppendLog((result.Success ? "[xong] " : "[không gửi] ") + result.Message);
                 StatusText = result.Success ? "Xong" : "Không thành công";
@@ -468,7 +471,7 @@ namespace UI.Calibration
                 AppendLog($"=== Dạy vị trí chuẩn {DateTime.Now:HH:mm:ss} ===");
 
                 using var captureScope = BeginCaptureMode();
-                var result = await FixedShotPicker.MeasureAsync(robot, _run.MeasurePoseAsync, options, _progress, ct, _onSample);
+                var result = await FixedShotPicker.MeasureAsync(robot, MeasureAtFov, options, _progress, ct, _onSample);
                 if (!result.Success || result.Pose is not { } pose)
                 {
                     AppendLog("[không lưu] " + result.Message);
@@ -507,7 +510,7 @@ namespace UI.Calibration
             var map = _plcMap?.Invoke();
             if (map == null) return (false, "Chưa có bản đồ tín hiệu PLC.");
 
-            var robotCfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled )
+            var robotCfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled)
                            ?? _devices.RobotConfigs.FirstOrDefault(c => c.Enabled);
 
             IPlcDriver? plc = null;

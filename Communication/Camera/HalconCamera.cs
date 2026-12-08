@@ -371,7 +371,8 @@ namespace Communication.Camera
                 try
                 {
                     // Lấy ảnh bất đồng bộ với timeout 500ms (giúp vòng lặp có thể thoát được khi có yêu cầu Cancel)
-                    HOperatorSet.GrabImageAsync(out image, localHandle, 500.0);
+                    // tham số cuối -1 : để tắt việc kiểm tra ảnh cũ : giữa 2 lần trigger nếu cách nhau quá xa có thể bị coi là ảnh cũ và ảnh bị bỏ
+                    HOperatorSet.GrabImageAsync(out image, localHandle, -1);
 
                     if (image != null && image.IsInitialized())
                     {
