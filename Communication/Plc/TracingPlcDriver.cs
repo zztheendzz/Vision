@@ -46,7 +46,7 @@ namespace Communication.Plc
                 NoteRead(address, value ? "1" : "0");
                 return value;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc bit " + address, ex); throw; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc bit " + PlcAddressNames.Describe(address), ex); throw; }
         }
 
         public async Task<short> ReadWordAsync(string address, CancellationToken ct = default)
@@ -57,7 +57,7 @@ namespace Communication.Plc
                 NoteRead(address, value.ToString());
                 return value;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc thanh ghi " + address, ex); throw; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc thanh ghi " + PlcAddressNames.Describe(address), ex); throw; }
         }
 
         public async Task WriteBitAsync(string address, bool value, CancellationToken ct = default)
@@ -65,10 +65,10 @@ namespace Communication.Plc
             try
             {
                 await _inner.WriteBitAsync(address, value, ct).ConfigureAwait(false);
-                CommTrace.Write(_name, "GHI", $"{address} = {(value ? 1 : 0)}");
+                CommTrace.Write(_name, "GHI", $"{PlcAddressNames.Describe(address)} = {(value ? 1 : 0)}");
                 _lastRead[address] = value ? "1" : "0";
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi bit {address} = {(value ? 1 : 0)}", ex); throw; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi bit {PlcAddressNames.Describe(address)} = {(value ? 1 : 0)}", ex); throw; }
         }
 
         public async Task WriteWordAsync(string address, int value, CancellationToken ct = default)
@@ -76,17 +76,18 @@ namespace Communication.Plc
             try
             {
                 await _inner.WriteWordAsync(address, value, ct).ConfigureAwait(false);
-                CommTrace.Write(_name, "GHI", $"{address} = {value}");
+                CommTrace.Write(_name, "GHI", $"{PlcAddressNames.Describe(address)} = {value}");
                 _lastRead[address] = value.ToString();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi thanh ghi {address} = {value}", ex); throw; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi thanh ghi {PlcAddressNames.Describe(address)} = {value}", ex); throw; }
         }
 
         private void NoteRead(string address, string value)
         {
             if (_lastRead.TryGetValue(address, out var old) && old == value) return;
             _lastRead[address] = value;
-            CommTrace.Write(_name, "ĐỌC", old == null ? $"{address} = {value}" : $"{address} = {value} (trước đó {old})");
+            string shown = PlcAddressNames.Describe(address);
+            CommTrace.Write(_name, "ĐỌC", old == null ? $"{shown} = {value}" : $"{shown} = {value} (trước đó {old})");
         }
 
         private void Error(string what, Exception ex) => CommTrace.Write(_name, "LỖI", $"{what}: {ex.Message}");

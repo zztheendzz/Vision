@@ -73,9 +73,35 @@ namespace Communication.Common.Config
                 int ss = 1;
                 while (used.Contains(ss)) ss++;
                 device.Set("FixtureNo", ss.ToString());
+
+                // Bit / thanh ghi PLC của khuôn mới: nối tiếp sau địa chỉ cuối cùng các khuôn đã có đang dùng
+                // (tính cả số slot, ví dụ khuôn trước 2 slot D1001-D1002 thì khuôn mới D1003)
+                device.Set("ResultReg", NextFixtureAddress("ResultReg"));
+                device.Set("HasSampleBit", NextFixtureAddress("HasSampleBit"));
             }
             Devices.Add(device);
             return device;
+        }
+
+        /// <summary>
+        /// Địa chỉ đầu cho khuôn mới thêm: lớn nhất trong các địa chỉ (cùng vùng với mặc định, ví dụ D hoặc M) mà các khuôn
+        /// đã có đang dùng cho ô <paramref name="key"/>, cộng 1. Chưa khuôn nào dùng thì lấy mặc định (D1001 / M1001).
+        /// Chỉ áp lúc THÊM khuôn; sửa số slot hay địa chỉ sau đó không tự dời các khuôn khác.
+        /// </summary>
+        private string NextFixtureAddress(string key)
+        {
+            string fallback = DeviceSchemas.For(DeviceType.Fixture).FindDevice(key)?.Default ?? "";
+            if (!Communication.Plc.PlcAddress.TryParse(fallback, out var first, out _)) return fallback;
+
+            Communication.Plc.PlcAddress? last = null;
+            foreach (var d in Devices.Where(x => x.Type == DeviceType.Fixture))
+                foreach (string? text in Communication.Fixtures.SlotAddressing.Resolve(d.GetString(key), Math.Max(1, d.GetInt("Slots", 1)), out _))
+                    if (Communication.Plc.PlcAddress.TryParse(text, out var a, out _) && a.Device == first.Device
+                        && (last == null || a.Number > last.Value.Number))
+                        last = a;
+
+            if (last == null) return first.ToString();
+            return last.Value.TryOffset(1, out var next) ? next.ToString() : first.ToString();
         }
 
         /// <summary>Kiểm tra tên mới cho thiết bị. Trả về lỗi, hoặc null nếu dùng được.</summary>
@@ -250,26 +276,6 @@ namespace Communication.Common.Config
                     notes.Add($"{d.Name}: PLC nguồn cũ không còn, đã bỏ chọn.");
                 }
             }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             return notes;
         }
     }

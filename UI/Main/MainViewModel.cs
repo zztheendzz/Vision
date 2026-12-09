@@ -80,6 +80,9 @@ namespace UI.Main
             PlcMap = new PlcMapViewModel(Devices.Manager, dialogs);
             PlcMap.AttachDevices(Devices);          // địa chỉ PLC trong cấu hình thiết bị cũng sửa ở cửa sổ Bảng tín hiệu
 
+            // Nhật ký PLC ghi kèm tên bit / thanh ghi: "M301 [Bit kết quả OK (báo PLC)] = 1"
+            Communication.Plc.PlcAddressNames.SetSource(() => Machine.Signals.PlcAddressBook.Build(Devices.Catalog, PlcMap.Map));
+
             // Chọn node nào trên đồ thị thì bảng thuộc tính hiển thị tham số của node đó
             Editor.SelectedNodeChanged += (_, _) => Properties.Node = Editor.SelectedNode;
 
