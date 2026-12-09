@@ -45,7 +45,7 @@ namespace Machine.Cycle
         /// Bật tự động. Trả về null nếu bật được; ngược lại là câu báo lỗi để hiện cho người dùng (chưa bật gì).
         /// Gọi trên UI thread (không chờ gì lâu).
         /// </summary>
-        public string? Start(RunMode mode, FovTable? table, FrameProcessor process)
+        public string? Start(FovTable? table, FrameProcessor process)
         {
             if (_cycle != null) return "Đang chạy tự động.";
             if (table == null) return "Chưa nạp bảng FOV.";
@@ -81,7 +81,7 @@ namespace Machine.Cycle
             cycle.StateChanged += OnStateChanged;
             cycle.Faulted += OnFaulted;
 
-            string? error = cycle.Start(mode);
+            string? error = cycle.Start();
             if (error != null)
             {
                 cycle.StateChanged -= OnStateChanged;

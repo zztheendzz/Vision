@@ -96,7 +96,7 @@ namespace Machine.Cycle
         public event Action<string>? Faulted;
 
         /// <summary>Bật tự động. Trả về lý do nếu chưa bật được (có thể nhiều dòng), null nếu đã bật.</summary>
-        public string? Start(RunMode mode)
+        public string? Start()
         {
             lock (_gate)
             {
@@ -106,7 +106,7 @@ namespace Machine.Cycle
             // [B6] Lượt của lần chạy trước (bị treo khi tắt) vẫn chưa xong thì chưa cho bật lại
             if (_busy.CurrentCount == 0) return "Lượt xử lý của lần chạy trước vẫn chưa kết thúc, chờ một chút.";
 
-            var problems = CheckReady(mode);
+            var problems = CheckReady();
             if (problems.Count > 0) return string.Join(Environment.NewLine, problems);
 
             // [B5] Bật từng camera. Hỏng ở camera nào thì trả lại hết những camera đã bật trước đó.
@@ -335,7 +335,7 @@ namespace Machine.Cycle
 
                 // ---- Bước 3: hạ kết quả cũ (Done do PLC hạ) ----
                 // plc tự reset
-              //  await ClearResultBitsAsync(ct).ConfigureAwait(false);
+                //  await ClearResultBitsAsync(ct).ConfigureAwait(false);
 
                 // ---- Bước 4 (+5 tạm thời): xử lý ảnh, ghi độ bù ----
                 if (fovError != null)
@@ -460,12 +460,9 @@ namespace Machine.Cycle
 
         // ---------- Điều kiện bật tự động (bảng luồng) ----------
 
-        private List<string> CheckReady(RunMode mode)
+        private List<string> CheckReady()
         {
             var problems = new List<string>(_settings.Validate());
-
-            if (mode != RunMode.Live)
-                problems.Add("Chỉ được bật tự động ở chế độ CHẠY THẬT. Chạy thử không ghi độ bù, PLC sẽ dùng độ bù cũ.");
 
             if (!_plc.IsConnected)
                 problems.Add($"PLC {_settings.PlcName} chưa kết nối.");
@@ -498,7 +495,7 @@ namespace Machine.Cycle
             return problems;
         }
 
-        private void 
+        private void
             SetState(CycleState state)
         {
             lock (_gate)

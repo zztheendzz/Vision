@@ -75,6 +75,7 @@ namespace UI.Run
         /// <summary>Đang chạy tự động (hardware trigger). Chỉ gán theo trạng thái của VisionCycle.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(AutoButtonText))]
+        [NotifyPropertyChangedFor(nameof(ModeText))]
         [NotifyCanExecuteChangedFor(nameof(RunOnceCommand))]
         [NotifyCanExecuteChangedFor(nameof(RunFromCameraCommand))]
         [NotifyCanExecuteChangedFor(nameof(TeachFromCameraCommand))]
@@ -118,52 +119,13 @@ namespace UI.Run
         [NotifyCanExecuteChangedFor(nameof(StopCommand))]
         private bool _isRunning;
 
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsDryRun))]
-        [NotifyPropertyChangedFor(nameof(IsLive))]
-        [NotifyPropertyChangedFor(nameof(ModeText))]
-        private RunMode _mode = RunMode.DryRun;
-
-        public string ModeText => Mode == RunMode.Live ? "Chế độ: CHẠY THẬT" : "Chế độ: Chạy thử";
-
-        // Hai thuộc tính này gắn hai chiều với nút bật/tắt ở thanh công cụ
-        public bool IsDryRun
-        {
-            get => Mode == RunMode.DryRun;
-            set
-            {
-                if (value)
-                    Mode = RunMode.DryRun;
-                else
-                    OnPropertyChanged(nameof(IsDryRun));    // bấm lại nút đang bật: giữ nguyên
-            }
-        }
-
-        public bool IsLive
-        {
-            get => Mode == RunMode.Live;
-            set
-            {
-                if (!value)
-                {
-                    Mode = RunMode.DryRun;
-                    return;
-                }
-
-                // Chạy thật có thể điều khiển robot/ghi file: luôn hỏi lại
-                if (_dialogs.Confirm(
-                        "Chạy THẬT sẽ tác động ra thiết bị bên ngoài (robot, ghi file...).\n" +
-                        "Bạn chắc chắn muốn bật?"))
-                {
-                    Mode = RunMode.Live;
-                }
-                else
-                {
-                    OnPropertyChanged(nameof(IsLive));
-                    OnPropertyChanged(nameof(IsDryRun));
-                }
-            }
-        }
+        /// <summary>
+        /// Chỉ còn 3 kiểu chạy, không còn công tắc Chạy thử / Chạy thật:
+        ///  - Chạy vision (Chạy vision, Chạy từ camera, Chạy tới node): luôn chạy thử, KHÔNG đụng PLC / robot.
+        ///  - Học mẫu: như cũ.
+        ///  - Tự động: luôn chạy thật (đọc FOV, ghi độ bù, báo bit cho PLC); hỏi xác nhận khi bật.
+        /// </summary>
+        public string ModeText => IsAuto ? "Chế độ: TỰ ĐỘNG" : "Chế độ: Chạy vision";
 
         // ================= KHỞI TẠO =================
 
@@ -227,8 +189,8 @@ namespace UI.Run
         [RelayCommand(CanExecute = nameof(CanRun))]
         private Task RunOnceAsync()
             => UsesCamera()
-                ? RunCoreAsync(Mode, GrabFromCamerasAsync)
-                : RunCoreAsync(Mode);
+                ? RunCoreAsync(RunMode.DryRun, GrabFromCamerasAsync)
+                : RunCoreAsync(RunMode.DryRun);
 
         /// <summary>
         /// Chạy từ đầu đến một node (chỉ node đó và các node phía trước nó), luôn ở chế độ chạy thử,
@@ -284,7 +246,7 @@ namespace UI.Run
         /// Chụp ảnh từ các camera đang kết nối rồi chạy đồ thị (node "Camera Image" nhận ảnh); xong thì lưu kết quả.
         /// </summary>
         [RelayCommand(CanExecute = nameof(CanRun))]
-        private Task RunFromCameraAsync() => RunCoreAsync(Mode, GrabFromCamerasAsync);
+        private Task RunFromCameraAsync() => RunCoreAsync(RunMode.DryRun, GrabFromCamerasAsync);
 
         /// <summary>Học mẫu bằng ảnh vừa chụp từ camera (không lưu kết quả ra đĩa).</summary>
         [RelayCommand(CanExecute = nameof(CanRun))]
@@ -612,6 +574,13 @@ namespace UI.Run
                 return;
             }
 
+            // Tự động luôn chạy thật: tác động ra PLC / robot nên hỏi lại một lần
+            if (!_dialogs.Confirm(
+                    "Chạy TỰ ĐỘNG sẽ tác động ra thiết bị bên ngoài:\n" +
+                    "đọc FOV, ghi độ bù, báo kết quả cho PLC, robot chạy theo.\n\n" +
+                    "Bạn chắc chắn muốn bật?"))
+                return;
+
             // Chụp lại cài đặt MỘT LẦN: lượt tự động chạy trên luồng nền, không đọc thuộc tính giao diện
             _auto = new AutoRun(
                 _editor.Model,
@@ -620,7 +589,7 @@ namespace UI.Run
                 SaveResults ? SaveFolder : null);
 
             // Kiểm tra PLC / bảng FOV / camera, đặt line trigger, bật VisionCycle (Machine.Cycle.AutoController)
-            string? error = _autoCtl.Start(Mode, FovTable, ProcessFrameAsync);
+            string? error = _autoCtl.Start(FovTable, ProcessFrameAsync);
             if (error != null)
             {
                 _auto = null;
