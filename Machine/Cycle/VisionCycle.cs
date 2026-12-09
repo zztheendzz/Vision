@@ -334,7 +334,8 @@ namespace Machine.Cycle
                 msFov = sw.ElapsedMilliseconds;
 
                 // ---- Bước 3: hạ kết quả cũ (Done do PLC hạ) ----
-                await ClearResultBitsAsync(ct).ConfigureAwait(false);
+                // plc tự reset
+              //  await ClearResultBitsAsync(ct).ConfigureAwait(false);
 
                 // ---- Bước 4 (+5 tạm thời): xử lý ảnh, ghi độ bù ----
                 if (fovError != null)
@@ -415,11 +416,11 @@ namespace Machine.Cycle
         /// plc tự reset
         private async Task ClearResultBitsAsync(CancellationToken ct)
         {
-            //await _plc.WriteBitAsync(_settings.OkBit, false, ct).ConfigureAwait(false);
-            //await _plc.WriteBitAsync(_settings.NgBit, false, ct).ConfigureAwait(false);
-            //await _plc.WriteBitAsync(_settings.ErrBit, false, ct).ConfigureAwait(false);
-            //await _plc.WriteBitAsync(_settings.QrOkBit, false, ct).ConfigureAwait(false);
-            //await _plc.WriteBitAsync(_settings.QrFailBit, false, ct).ConfigureAwait(false);
+            await _plc.WriteBitAsync(_settings.OkBit, false, ct).ConfigureAwait(false);
+            await _plc.WriteBitAsync(_settings.NgBit, false, ct).ConfigureAwait(false);
+            await _plc.WriteBitAsync(_settings.ErrBit, false, ct).ConfigureAwait(false);
+            await _plc.WriteBitAsync(_settings.QrOkBit, false, ct).ConfigureAwait(false);
+            await _plc.WriteBitAsync(_settings.QrFailBit, false, ct).ConfigureAwait(false);
         }
 
         /// <summary>[B7] Bước 6: ghi kết quả + QR, Done = 1 LÀ LỆNH CUỐI CÙNG.</summary>
