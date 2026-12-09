@@ -278,10 +278,20 @@ namespace UI.Services
                         message = $"Khuôn {fixtureNo:00} báo REPAIR: bỏ mã {job.Code}, coi như chưa test (quét lại khi test lại)";
                         break;
 
+                    case SlotState.Error:
+                        // Khuôn báo lỗi: app KHÔNG xử lý tự động (không mở, không báo PLC). Khuôn giữ đóng, chờ người kiểm tra
+                        // trong cửa sổ 'Mã test'; các khuôn khác vẫn chạy.
+                        job.Step = JobStep.NeedsCheck;
+                        job.Result = state;
+                        job.Note = "Khuôn báo ERROR: không tự xử lý, chờ người kiểm tra";
+                        job.At = DateTime.Now;
+                        historyCode = job.Code;
+                        message = $"[LỖI] Khuôn {fixtureNo:00} mã {job.Code}: ERROR, giữ khuôn đóng, chờ người kiểm tra";
+                        break;
+
                     case SlotState.Pass:
                     case SlotState.Fail:
                     case SlotState.Nan:
-                    case SlotState.Error:
                         job.Step = JobStep.Done;
                         job.Result = state;
                         job.Note = "";
@@ -297,7 +307,7 @@ namespace UI.Services
                 Save();
             }
             if (historyCode != null) HistoryService.Fixture(historyCode, fixtureNo, state);       // lịch sử: kết quả cuối của khuôn
-            if (message != null) Log(message);
+            if (message != null) Log(message, error: message.StartsWith("[LỖI]"));
             Changed?.Invoke();
         }
 
@@ -323,6 +333,12 @@ namespace UI.Services
         public bool NeedsPickOut(int fixtureNo)
         {
             lock (_lock) return _needPickOut.Contains(fixtureNo);
+        }
+
+        /// <summary>Bước của mã đang gắn với khuôn, hoặc null nếu khuôn không có mã.</summary>
+        public JobStep? StepOf(int fixtureNo)
+        {
+            lock (_lock) return _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo)?.Step;
         }
 
         /// <summary>Khuôn đang có mã (đang test hoặc chờ kiểm tra), không phải khuôn trống.</summary>

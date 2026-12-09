@@ -22,6 +22,19 @@ namespace UI.Devices
     /// Một thiết bị trên giao diện: tên (đổi được), bật/tắt, PLC nguồn, các ô thuộc tính sinh từ schema,
     /// và trạng thái kết nối. Sửa là sửa thẳng vào DeviceConfig trong catalog; lưu file là việc của DeviceConfigViewModel.
     /// </summary>
+    /// <summary>
+    /// Tín hiệu cửa khuôn app đang báo cho PLC qua thanh ghi kết quả slot (D1001...). PLC / robot coi giá trị khác 0 là khuôn ĐANG MỞ, được vào.
+    /// </summary>
+    public enum DoorSignal
+    {
+        /// <summary>Không được vào (mã BUSY, mặc định 0): khuôn đóng, đang đóng, đang test hoặc chưa rõ.</summary>
+        Closed,
+        /// <summary>Khuôn mở, trống: robot vào bỏ hàng (mã EMPTY, mặc định 1).</summary>
+        Empty,
+        /// <summary>Khuôn mở, đã test xong: robot vào gắp ra (mã kết quả từng slot: PASS / REPAIR / FAIL / NAN).</summary>
+        Results
+    }
+
     public partial class DeviceViewModel : ViewModelBase, IDisposable
     {
         private readonly DeviceCatalog _catalog;
@@ -287,6 +300,7 @@ namespace UI.Devices
                 if (Config.Type == DeviceType.Fixture)
                 {
                     IsOpen = null;
+                    _ = PublishDoorAsync(DoorSignal.Closed, "mất kết nối khuôn");     // robot không vào khuôn app không điều khiển được
                     SensorText = "MẤT KẾT NỐI";
                     FixtureStateText = "Mất kết nối";
                     Log("LỖI", $"MẤT KẾT NỐI {Name}: đường truyền bị ngắt");
@@ -959,6 +973,25 @@ namespace UI.Devices
                         return;
                     }
                 }
+                // Đóng: báo PLC "không được vào" TRƯỚC khi gửi lệnh, để robot không đi vào khuôn đang đóng.
+                // Chạy tự động mà không ghi được thì KHÔNG đóng (người gọi thử lại / dừng). Bấm tay: chỉ cảnh báo.
+                if (command is FixtureCommand.Close or FixtureCommand.CloseAll)
+                {
+                    var targets = command == FixtureCommand.CloseAll ? AllFixtures().ToList() : new List<DeviceViewModel> { this };
+                    foreach (var d in targets)
+                    {
+                        string? zero = await d.PublishDoorAsync(DoorSignal.Closed, "trước khi đóng");
+                        if (zero == null) continue;
+                        if (automatic)
+                        {
+                            Message = $"Không báo được PLC trước khi đóng ({d.Name}): {zero}";
+                            Log("LỖI", Message);
+                            return;
+                        }
+                        Log("LỖI", $"Cảnh báo: chưa báo được PLC 'không được vào' cho {d.Name} trước khi đóng: {zero}");
+                    }
+                }
+
                 await SendFixtureCommandAsync(transport, command);
             }
             catch (Exception ex)
@@ -970,6 +1003,7 @@ namespace UI.Devices
                     OpenFaulted = true;                      // không trả lời / lỗi khi mở: coi như chưa rõ và khóa khuôn kề
                     IsOpen = null;
                     FixtureStateText = "Lỗi khi mở";
+                    _ = PublishDoorAsync(DoorSignal.Closed, "mở lỗi");
                 }
             }
             finally { FixtureBusy = false; }
@@ -1297,7 +1331,12 @@ namespace UI.Devices
                 case FixtureCommand.Open:
                 case FixtureCommand.OpenAll:
                     if (r.Positive) SetOpen(true);
-                    else { OpenFaulted = true; FixtureStateText = "Lỗi khi mở"; }
+                    else
+                    {
+                        OpenFaulted = true;
+                        FixtureStateText = "Lỗi khi mở";
+                        _ = PublishDoorAsync(DoorSignal.Closed, "khuôn trả lỗi khi mở");
+                    }
                     break;
                 case FixtureCommand.Close:
                 case FixtureCommand.CloseAll:
@@ -1348,13 +1387,85 @@ namespace UI.Devices
             {
                 var slot = Slots.FirstOrDefault(x => x.Number == nn);
                 if (slot != null) slot.State = state;
+
+                // Khuôn không tự mở / đóng: đang test (BUSY) thì chắc chắn đang ĐÓNG
+                if (state == SlotState.Busy)
+                {
+                    if (IsOpen != false) SetOpen(false);
+                    if (Door != DoorSignal.Closed) _ = PublishDoorAsync(DoorSignal.Closed, "khuôn đang test");
+                }
             });
             _owner.Jobs.OnSlotResult(FixtureNo, state);          // mã đang test ở khuôn này: cập nhật bước / trả mã nếu REPAIR
-            _ = WriteSlotResultToPlcAsync(nn, state);
+            // Kết quả test CHỈ LƯU, KHÔNG ghi PLC lúc này: khuôn còn đóng, mà PLC coi có mã kết quả là khuôn đã mở.
+            // Mã kết quả được ghi khi app mở khuôn cho robot gắp ra (PublishDoorAsync(Results) sau OPEN_OK).
             return true;
         }
 
-        /// <summary>Ghi mã kết quả của một slot vào thanh ghi PLC của slot đó (qua PLC nguồn đã chọn), rồi đọc lại để kiểm tra.</summary>
+        /// <summary>Tín hiệu cửa khuôn app đã ghi thành công cho PLC gần nhất.</summary>
+        public DoorSignal Door { get; private set; } = DoorSignal.Closed;
+
+        /// <summary>
+        /// Ghi tín hiệu cửa khuôn vào thanh ghi kết quả của MỌI slot (qua PLC nguồn của khuôn), đọc lại kiểm chứng.
+        ///  - Closed : mã BUSY (mặc định 0) = robot không được vào.
+        ///  - Empty  : mã EMPTY (mặc định 1) = khuôn mở, trống, robot bỏ hàng vào. Chỉ gọi SAU khi khuôn trả OPEN_OK.
+        ///  - Results: mã kết quả từng slot (PASS / REPAIR / FAIL / NAN) = khuôn mở, robot gắp ra. Chỉ gọi SAU khi khuôn trả OPEN_OK.
+        ///    Slot chưa có kết quả cuối (ví dụ đang tắt gửi START để thử) thì gửi mã NAN.
+        /// Trả về null nếu ghi xong, ngược lại là lý do lỗi. Gọi trên luồng giao diện.
+        /// </summary>
+        public async Task<string?> PublishDoorAsync(DoorSignal door, string why)
+        {
+            try
+            {
+                var protocol = Protocol;
+                int closed = protocol.PlcCode(SlotState.Busy) ?? 0;
+                int empty = protocol.PlcCode(SlotState.Empty) ?? 1;
+                int nan = protocol.PlcCode(SlotState.Nan) ?? 5;
+
+                int CodeOf(SlotViewModel slot) => door switch
+                {
+                    DoorSignal.Empty => empty,
+                    DoorSignal.Results => slot.State is SlotState.Pass or SlotState.Repair or SlotState.Fail or SlotState.Nan
+                        ? protocol.PlcCode(slot.State) ?? nan
+                        : nan,
+                    _ => closed
+                };
+
+                var plc = _owner.Manager.PlcFor(Config);
+                if (plc == null) return "chưa có PLC kết nối";
+
+                var slots = Slots.ToList();
+                var addresses = SlotAddressing.Resolve(Config.GetString("ResultReg"), slots.Count, out string? warning);
+                var parts = new List<string>();
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    string? address = addresses[i];
+                    if (address == null)
+                        return $"slot {slots[i].Number} chưa có thanh ghi kết quả" + (warning != null ? $" ({warning})" : "");
+
+                    int code = CodeOf(slots[i]);
+                    await plc.WriteWordAsync(address, code);
+                    short back = await plc.ReadWordAsync(address);
+                    if (back != code) return $"ghi {address} = {code} nhưng đọc lại được {back}";
+                    parts.Add($"{address} = {code}");
+                }
+
+                Door = door;
+                string text = door switch
+                {
+                    DoorSignal.Empty => "khuôn MỞ, trống (robot bỏ hàng vào)",
+                    DoorSignal.Results => "khuôn MỞ, có kết quả (robot gắp ra)",
+                    _ => "KHÔNG được vào"
+                };
+                ReportPlc($"Báo PLC {text}, {why}: {string.Join(", ", parts)}");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ReportPlc($"Lỗi báo PLC tín hiệu cửa khuôn ({why}): {ex.Message}");
+                return ex.Message;
+            }
+        }
+
         /// <summary>Hiện thông báo và ghi vào nhật ký (kind PLC, hoặc LỖI nếu nội dung báo lỗi).</summary>
         private void ReportPlc(string text)
             => RunOnUi(() =>

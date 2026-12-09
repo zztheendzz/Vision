@@ -26,6 +26,12 @@ namespace UI.Services
     /// Việc MỞ khuôn do app tự quyết, không còn do PLC kích:
     ///   - Khuôn báo test xong (PASS / FAIL / REPAIR...) → mở để robot gắp ra.
     ///   - Có mã đang chờ trong hàng đợi → mở một khuôn trống để robot bỏ hàng vào (tối đa bằng số mã chờ).
+    /// Tín hiệu cho robot là thanh ghi kết quả slot (D1001...): khác 0 = khuôn ĐANG MỞ, được vào; 0 = không được vào.
+    ///   - Chỉ ghi EMPTY / mã kết quả SAU khi khuôn trả OPEN_OK; ghi 0 TRƯỚC khi đóng, ngay khi robot bỏ hàng (M740),
+    ///     khi bật / tắt tự động, khi mở lỗi, khi mất kết nối khuôn. Khuôn báo kết quả thì app chỉ lưu, chưa ghi.
+    ///   - Robot gắp ra (M739) xong: còn mã chờ thì giữ mở, báo EMPTY; hết mã thì báo 0 rồi đóng.
+    ///   - Khuôn báo ERROR: không xử lý tự động (giữ đóng, chờ người kiểm tra).
+    /// Khi bật: báo 0 cho mọi khuôn, hỏi STATE, khuôn không đang test thì gửi CLOSE để biết chắc trạng thái.
     /// Khuôn nào mở trước do khóa an toàn quyết (chế độ khuôn chồng / 2 bên A,B / chỉ 1). Bị chặn thì chờ, không dừng chạy.
     /// Lệnh bị chặn hoặc lỗi lúc xử lý M739 / M740 thì KHÔNG hạ bit, thử lại vài lần; vẫn không được thì dừng chạy tự động
     /// để robot không đặt hàng vào khuôn đóng / khuôn còn hàng.
@@ -88,7 +94,7 @@ namespace UI.Services
             string? stopReason = null;
             try
             {
-                await RefreshStatesAsync(ct);
+                await StartupAsync(ct);
 
                 int failures = 0;
                 while (!ct.IsCancellationRequested)
@@ -126,6 +132,7 @@ namespace UI.Services
             catch (Exception ex) { stopReason = ex.Message; }
             finally
             {
+                await PublishAllClosedAsync("tắt tự động");     // app không điều khiển nữa: robot không vào khuôn nào
                 IsRunning = false;
                 _cts?.Dispose();
                 _cts = null;
@@ -152,6 +159,13 @@ namespace UI.Services
                 return $"{bit}=1 nhưng không có khuôn số {no:00} (đọc từ {reg}) đang bật.";
 
             _log($"[khuôn] {bit}=1 → {what} khuôn {no:00} ({fixture.Name})" + (delayMs > 0 ? $" sau {delayMs} ms" : ""));
+
+            if (!pickedOut)
+            {
+                // Robot vừa bỏ hàng: báo "không được vào" NGAY, trước khi kiểm hàng và đóng, để robot không quay lại khuôn này
+                string? zero = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Closed, "robot vừa bỏ hàng vào"));
+                if (zero != null) return $"Không báo được PLC 'không được vào' cho khuôn {no:00} ({fixture.Name}): {zero}";
+            }
             if (delayMs > 0) await Task.Delay(delayMs, ct);
 
             string? last = null;
@@ -174,6 +188,7 @@ namespace UI.Services
             {
                 _log($"[khuôn] Robot đã gắp hàng ra khỏi khuôn {no:00}, hạ {bit} về 0.");
                 _root.Jobs.OnPickedOut(no);                  // gỡ bản ghi mã đã xong; khuôn thành khuôn trống
+                await AfterPickedOutAsync(fixture, no);
             }
             else
             {
@@ -219,40 +234,105 @@ namespace UI.Services
         private readonly Dictionary<int, string> _lastSkip = new();
         private readonly Dictionary<int, DateTime> _retryAt = new();
 
+        /// <summary>Khuôn trống: không có mã đang gắn và không chờ robot gắp ra.</summary>
+        private bool IsEmpty(DeviceViewModel d) => !_root.Jobs.HasJob(d.FixtureNo) && !_root.Jobs.NeedsPickOut(d.FixtureNo);
+
+        /// <summary>Số khuôn trống còn cần báo EMPTY: mã đã xác nhận đang chờ trừ số khuôn đang mở và đã báo EMPTY. Gọi trên UI thread.</summary>
+        private int EmptyNeeded(DeviceViewModel? exclude = null)
+        {
+            int published = _root.Devices.Count(d => d != exclude && d.Config.Type == DeviceType.Fixture && d.Enabled
+                                                     && d.IsOpen == true && d.Door == DoorSignal.Empty && IsEmpty(d));
+            return _root.Jobs.ConfirmedQueueCount() - published;
+        }
+
         /// <summary>
-        /// App tự mở khuôn (mỗi giây xét một lần): trước hết khuôn đã test xong cho robot gắp ra, sau đó khuôn trống cho robot bỏ hàng vào
-        /// (không mở nhiều hơn số mã đang chờ). Khóa an toàn chặn thì chờ và ghi nhật ký một lần; mở lỗi thì nghỉ 30 giây rồi thử lại.
+        /// Robot đã gắp ra (M739) và khuôn đã kiểm trống: còn mã chờ thì giữ khuôn mở và báo EMPTY (robot bỏ hàng mới vào luôn);
+        /// hết mã thì báo 0 rồi đóng. Lỗi chỉ ghi nhật ký (khuôn để mở và báo 0 là an toàn), không dừng chạy.
+        /// </summary>
+        private async Task AfterPickedOutAsync(DeviceViewModel fixture, int no)
+        {
+            bool keepOpen = await OnUiAsync(() => fixture.IsOpen == true && EmptyNeeded(exclude: fixture) > 0);
+            if (keepOpen)
+            {
+                string? error = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Empty, "còn mã chờ, giữ mở cho robot bỏ hàng vào"));
+                if (error == null) { _log($"[khuôn] Khuôn {no:00} còn mã chờ: giữ mở, báo EMPTY cho robot bỏ hàng vào."); return; }
+                _log($"[khuôn - LỖI] Khuôn {no:00}: không báo được EMPTY ({error}), đóng khuôn.");
+            }
+
+            string? zero = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Closed, "hết mã chờ, chuẩn bị đóng"));
+            if (zero != null)
+            {
+                _log($"[khuôn - LỖI] Khuôn {no:00}: không báo được 'không được vào' ({zero}), KHÔNG đóng (để mở).");
+                return;
+            }
+            // Đóng khuôn trống: bỏ qua luật khóa an toàn "chỉ đóng khi có hàng" (đây là đóng có chủ ý, robot đã ra)
+            await OnUiTaskAsync(() => fixture.RunFixtureCommandAsync(FixtureCommand.Close));
+            bool closed = await OnUiAsync(() => fixture.IsOpen == false);
+            _log(closed ? $"[khuôn] Khuôn {no:00} hết mã chờ: đã đóng."
+                        : $"[khuôn - LỖI] Khuôn {no:00} hết mã chờ nhưng đóng không được ({fixture.Message}); để mở, đã báo 0.");
+        }
+
+        /// <summary>
+        /// App tự mở khuôn (mỗi giây xét một lần):
+        ///  1. Khuôn đã test xong: mở (nếu chưa mở) rồi báo mã kết quả cho robot gắp ra.
+        ///  2. Khuôn trống, cần thêm chỗ cho mã đang chờ: khuôn đang mở mà chưa báo EMPTY thì báo; thiếu nữa thì mở khuôn trống đang đóng
+        ///     rồi báo EMPTY. Không báo nhiều khuôn trống hơn số mã chờ.
+        /// Mọi mã khác 0 chỉ ghi SAU khi khuôn đã mở (OPEN_OK). Khóa an toàn chặn thì chờ, ghi nhật ký một lần; lỗi thì nghỉ 30 giây.
         /// </summary>
         private async Task AutoOpenAsync(CancellationToken ct)
         {
             if ((DateTime.Now - _lastAutoOpen).TotalMilliseconds < 1000) return;
             _lastAutoOpen = DateTime.Now;
 
-            var (takeOut, receive, need) = await OnUiAsync(() =>
+            var (takeOut, openUnpublished, closedEmpty, need) = await OnUiAsync(() =>
             {
                 var jobs = _root.Jobs;
-                var all = _root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled).OrderBy(d => d.FixtureNo).ToList();
-                var take = all.Where(d => d.IsOpen != true && jobs.NeedsPickOut(d.FixtureNo)).ToList();
-                bool Empty(DeviceViewModel d) => !jobs.HasJob(d.FixtureNo) && !jobs.NeedsPickOut(d.FixtureNo);
-                int openEmpty = all.Count(d => d.IsOpen == true && Empty(d));
-                int needed = jobs.ConfirmedQueueCount() - openEmpty;
-                var recv = all.Where(d => d.IsOpen == false && Empty(d)).ToList();
-                return (take, recv, needed);
+                var all = _root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d.IsConnected)
+                                       .OrderBy(d => d.FixtureNo).ToList();
+                var take = all.Where(d => jobs.NeedsPickOut(d.FixtureNo) && !(d.IsOpen == true && d.Door == DoorSignal.Results)).ToList();
+                var openUnpub = all.Where(d => d.IsOpen == true && IsEmpty(d) && d.Door != DoorSignal.Empty).ToList();
+                var closed = all.Where(d => d.IsOpen == false && IsEmpty(d)).ToList();
+                return (take, openUnpub, closed, EmptyNeeded());
             });
 
             foreach (var d in takeOut)
             {
                 ct.ThrowIfCancellationRequested();
-                await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra");
+                bool isOpen = await OnUiAsync(() => d.IsOpen == true);
+                if (isOpen || await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra"))
+                    await PublishAsync(d, DoorSignal.Results, "đã test xong, robot gắp ra");
             }
 
-            int opened = 0;
-            foreach (var d in receive)
+            int done = 0;
+            foreach (var d in openUnpublished)
             {
-                if (opened >= need) break;
+                if (done >= need) break;
                 ct.ThrowIfCancellationRequested();
-                if (await TryOpenAsync(d, "trống, có mã đang chờ, mở cho robot bỏ hàng vào")) opened++;
+                if (await PublishAsync(d, DoorSignal.Empty, "khuôn đang mở, trống, có mã chờ")) done++;
             }
+            foreach (var d in closedEmpty)
+            {
+                if (done >= need) break;
+                ct.ThrowIfCancellationRequested();
+                if (await TryOpenAsync(d, "trống, có mã đang chờ, mở cho robot bỏ hàng vào")
+                    && await PublishAsync(d, DoorSignal.Empty, "đã mở, trống, có mã chờ"))
+                    done++;
+            }
+        }
+
+        /// <summary>Báo tín hiệu cửa khuôn cho PLC. Lỗi: ghi nhật ký, cố báo 0, nghỉ 30 giây với khuôn này. true = đã báo.</summary>
+        private async Task<bool> PublishAsync(DeviceViewModel d, DoorSignal door, string why)
+        {
+            int no = d.FixtureNo;
+            if (_retryAt.TryGetValue(no, out var until) && DateTime.Now < until) return false;
+
+            string? error = await OnUiTaskAsync(() => d.PublishDoorAsync(door, why));
+            if (error == null) { _retryAt.Remove(no); return true; }
+
+            _retryAt[no] = DateTime.Now.AddSeconds(30);
+            _log($"[khuôn - LỖI] Khuôn {no:00}: không báo được PLC ({error}), thử lại sau 30 giây.");
+            await OnUiTaskAsync(() => d.PublishDoorAsync(DoorSignal.Closed, "báo PLC lỗi"));
+            return false;
         }
 
         private async Task<bool> TryOpenAsync(DeviceViewModel d, string why)
@@ -284,16 +364,55 @@ namespace UI.Services
             return true;
         }
 
-        /// <summary>Khi bật: hỏi trạng thái mở/đóng của từng khuôn đang nối, để khóa an toàn biết khuôn nào đang mở.</summary>
-        private async Task RefreshStatesAsync(CancellationToken ct)
+        /// <summary>
+        /// Khi bật tự động (robot phải ở vị trí an toàn, không nằm trong khuôn nào):
+        ///  1. Báo 0 cho mọi slot mọi khuôn: robot không vào đâu cho tới khi app xác nhận khuôn mở.
+        ///  2. Hỏi STATE từng khuôn (B / P / F... cập nhật mã đang test; không trả lời thì cần kiểm tra).
+        ///  3. Khuôn đang test (BUSY) là đang đóng. Khuôn khác (trừ khuôn cần kiểm tra) gửi CLOSE để biết chắc là đóng
+        ///     (bỏ qua luật "chỉ đóng khi có hàng"). Sau đó vòng tự mở mở lại khuôn nào cần.
+        /// </summary>
+        private async Task StartupAsync(CancellationToken ct)
         {
+            await PublishAllClosedAsync("bật tự động");
+
             var list = await OnUiAsync(() => _root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled).ToList());
             foreach (var d in list)
             {
                 ct.ThrowIfCancellationRequested();
+                if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
                 try { await OnUiTaskAsync(() => _root.Jobs.ReconcileAsync(d)); }       // hỏi STATE; trả lời B/P/R cập nhật mã đang test
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
             }
+
+            foreach (var d in list)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (connected, busy, step) = await OnUiAsync(() =>
+                    (d.IsConnected, d.Slots.Any(x => x.State == SlotState.Busy), _root.Jobs.StepOf(d.FixtureNo)));
+                if (!connected) continue;
+                if (busy) { _log($"[khuôn] Khuôn {d.FixtureNo:00} đang test: giữ đóng."); continue; }
+                if (step == JobStep.NeedsCheck) { _log($"[khuôn] Khuôn {d.FixtureNo:00} cần kiểm tra: không đóng / mở."); continue; }
+
+                await OnUiTaskAsync(() => d.RunFixtureCommandAsync(FixtureCommand.Close));
+                bool closed = await OnUiAsync(() => d.IsOpen == false);
+                _log(closed ? $"[khuôn] Khuôn {d.FixtureNo:00}: đã đóng để biết chắc trạng thái."
+                            : $"[khuôn - LỖI] Khuôn {d.FixtureNo:00}: đóng lúc bật không được ({d.Message}), trạng thái chưa rõ.");
+            }
+        }
+
+        /// <summary>Báo 0 ("không được vào") cho mọi khuôn đang bật. Không ném lỗi.</summary>
+        private async Task PublishAllClosedAsync(string why)
+        {
+            try
+            {
+                var list = await OnUiAsync(() => _root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled).ToList());
+                foreach (var d in list)
+                {
+                    string? error = await OnUiTaskAsync(() => d.PublishDoorAsync(DoorSignal.Closed, why));
+                    if (error != null) _log($"[khuôn - LỖI] {d.Name}: không báo được 'không được vào' ({why}): {error}");
+                }
+            }
+            catch (Exception ex) { _log($"[khuôn - LỖI] Báo 'không được vào' ({why}): {ex.Message}"); }
         }
 
         private static Task<T> OnUiTaskAsync<T>(Func<Task<T>> f)
