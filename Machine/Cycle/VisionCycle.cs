@@ -110,36 +110,36 @@ namespace Machine.Cycle
             if (problems.Count > 0) return string.Join(Environment.NewLine, problems);
 
             // [B5] Bật từng camera. Hỏng ở camera nào thì trả lại hết những camera đã bật trước đó.
-            //try
-            //{
-            //    foreach (var (name, camera) in _cameras)
-            //    {
-            //        var armed = new Armed { Name = name, Camera = camera, PreviousTrigger = camera.TriggerMode };
+            try
+            {
+                foreach (var (name, camera) in _cameras)
+                {
+                    var armed = new Armed { Name = name, Camera = camera, PreviousTrigger = camera.TriggerMode };
 
-            //        if (!camera.SetTriggerMode(CameraTriggerModes.Hardware))
-            //        {
-            //            Disarm();
-            //            return $"Không chuyển được camera {name} sang Hardware trigger: {camera.LastError}";
-            //        }
-            //        _armed.Add(armed);                       // từ đây trở đi, Disarm sẽ trả lại trigger cũ
+                    if (!camera.SetTriggerMode(CameraTriggerModes.Hardware))
+                    {
+                        Disarm();
+                        return $"Không chuyển được camera {name} sang Hardware trigger: {camera.LastError}";
+                    }
+                    _armed.Add(armed);                       // từ đây trở đi, Disarm sẽ trả lại trigger cũ
 
-            //        string cameraName = name;                // biến riêng cho lambda, không dùng biến vòng lặp
-            //        armed.Handler = (_, frame) => OnFrame(cameraName, frame);
-            //        camera.OnImageGrabbed += armed.Handler;
+                    string cameraName = name;                // biến riêng cho lambda, không dùng biến vòng lặp
+                    armed.Handler = (_, frame) => OnFrame(cameraName, frame);
+                    camera.OnImageGrabbed += armed.Handler;
 
-            //        camera.StartGrabbing();
-            //        if (!camera.IsGrabbing)
-            //        {
-            //            Disarm();
-            //            return $"Camera {name} không bật được acquisition: {camera.LastError}";
-            //        }
-            //    }
-            //}
-            //catch (Exception ex)
-            //{
-            //    Disarm();
-            //    return $"Lỗi khi bật camera: {ex.Message}";
-            //}
+                    camera.StartGrabbing();
+                    if (!camera.IsGrabbing)
+                    {
+                        Disarm();
+                        return $"Camera {name} không bật được acquisition: {camera.LastError}";
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Disarm();
+                return $"Lỗi khi bật camera: {ex.Message}";
+            }
 
             _cts = new CancellationTokenSource();
             _watchdog = new Timer(_ => CheckCameras(), null, WatchdogPeriod, WatchdogPeriod);
