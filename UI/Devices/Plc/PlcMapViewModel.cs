@@ -25,7 +25,7 @@ namespace UI.Devices.Plc
     /// Giao diện sửa bản đồ tín hiệu PLC của một máy (xem PlcMap).
     /// Mỗi nhóm là một tab: tín hiệu đơn ở trên, các bảng theo chỉ số ở dưới. Khi vào lần đầu dùng bản mặc định
     /// theo bảng địa chỉ máy mẫu; sửa địa chỉ rồi Lưu. Mỗi máy có thể có file riêng (Mở / Lưu thành).
-    /// Chưa nối vào luồng chạy: các phần khác của app sẽ lấy địa chỉ qua khóa (Map.Address("Cmd.Start")).
+    /// Chưa nối vào luồng chạy: các phần khác của app sẽ lấy địa chỉ qua khóa (Map.Address("Pos.Calib.X")).
     /// </summary>
     public partial class PlcMapViewModel : ViewModelBase
     {

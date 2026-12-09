@@ -240,6 +240,10 @@ namespace Communication.Common.Config
                 }
 #endif
 
+                // Ô địa chỉ PLC đã bỏ (không logic nào dùng): xóa khỏi file cũ, lần lưu sau file sạch. Không báo người dùng.
+                if (DeviceSchemas.RemovedAddressKeys.TryGetValue(d.Type, out var removedKeys))
+                    foreach (string key in removedKeys) d.Values.Remove(key);
+
                 if (d.SourcePlcId is Guid plc && !Devices.Any(x => x.Id == plc && x.Type == DeviceType.PLC))
                 {
                     d.SourcePlcId = null;

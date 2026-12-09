@@ -412,13 +412,14 @@ namespace Machine.Cycle
         }
 
         /// <summary>[B7] Bước 3: hạ OK/NG/Err/QR về 0. KHÔNG đụng Done (PLC hạ).</summary>
+        /// plc tự reset
         private async Task ClearResultBitsAsync(CancellationToken ct)
         {
-            await _plc.WriteBitAsync(_settings.OkBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.NgBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.ErrBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrOkBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrFailBit, false, ct).ConfigureAwait(false);
+            //await _plc.WriteBitAsync(_settings.OkBit, false, ct).ConfigureAwait(false);
+            //await _plc.WriteBitAsync(_settings.NgBit, false, ct).ConfigureAwait(false);
+            //await _plc.WriteBitAsync(_settings.ErrBit, false, ct).ConfigureAwait(false);
+            //await _plc.WriteBitAsync(_settings.QrOkBit, false, ct).ConfigureAwait(false);
+            //await _plc.WriteBitAsync(_settings.QrFailBit, false, ct).ConfigureAwait(false);
         }
 
         /// <summary>[B7] Bước 6: ghi kết quả + QR, Done = 1 LÀ LỆNH CUỐI CÙNG.</summary>

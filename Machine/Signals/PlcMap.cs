@@ -32,7 +32,7 @@ namespace Machine.Signals
     /// <summary>Một tín hiệu đơn lẻ: tên chức năng cố định (Key) gắn với một địa chỉ PLC có thể sửa.</summary>
     public sealed class SignalItem
     {
-        public string Key { get; set; } = "";          // tên cố định mà code dùng, ví dụ "Cmd.Start"
+        public string Key { get; set; } = "";          // tên cố định mà code dùng, ví dụ "Pos.Calib.X"
         public string Title { get; set; } = "";        // tên hiển thị
         public string Group { get; set; } = "";        // nhóm (tab) hiển thị
         public SignalKind Kind { get; set; }
@@ -161,6 +161,7 @@ namespace Machine.Signals
             if (map.FormatVersion != PlcMap.CurrentVersion)
                 throw new InvalidDataException($"Không hỗ trợ FormatVersion {map.FormatVersion}");
             map.Normalize();
+            PlcMapDefaults.RemoveUnused(map);            // file cũ: bỏ tín hiệu không logic nào dùng, chỉ giữ Calib đặt / gắp
             PlcMapDefaults.EnsurePickOffset(map);        // file cũ chưa có nhóm Calib gắp: thêm vào (địa chỉ trống)
             return map;
         }

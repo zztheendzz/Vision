@@ -154,7 +154,6 @@ namespace Communication.Common.Config
                     Choice("PixelFormat", "Định dạng pixel", "Mono8", new[] { "Mono8", "Mono12", "BayerRG8", "RGB8" }, "Ảnh"),
                     Int("HeartbeatMs", "Heartbeat (ms)", 3000, 100, 600000, "GigE"),
                     Int("PacketSize", "Packet size (B)", 1500, 576, 16000, "GigE"),
-                    Addr("ErrorBit", "Bit Error", "L851"),
                     Num("Exposure", "Phơi sáng (µs)", "5000", 1, 10_000_000, "Tinh chỉnh"),
                     Num("DarkLevel", "Vùng tối", "0", 0, 4095, "Tinh chỉnh"),
                     Num("Gain", "Gain", "0", 0, 100, "Tinh chỉnh"),
@@ -183,10 +182,6 @@ namespace Communication.Common.Config
                     Txt("ScanCommand", "Lệnh quét", "TRIGGER", "Giao thức"),
                     Txt("NgString", "Chuỗi NG", "", "Giao thức"),
                     Txt("StopCommand", "Lệnh dừng quét", "Y", "Giao thức"),
-                    Addr("TriggerBit", "Trigger Bit", "M641"),
-                    Addr("PassBit", "Bit Pass", "M651"),
-                    Addr("FailBit", "Bit Fail", "M661"),
-                    Addr("ErrorBit", "Bit Error", "L861"),
                     Int("CodeLength", "Độ dài mã", 0, 0, 1000, "Giao thức", "0 = không kiểm tra độ dài"),
                 }
             },
@@ -212,15 +207,6 @@ namespace Communication.Common.Config
                     WhenMitsubishi(Int(KeyTimeoutMs, "Timeout (ms)", 3000, 100, 60000, "Kết nối")),
                     Int("PollMs", "Poll (ms)", 20, 1, 60000, "Kết nối"),
                     Bool("UseAxis", "Dùng trục", false, "Kết nối"),
-                    Addr("StartBit", "Bit Start", ""),
-                    Addr("StopBit", "Bit Stop", "M162"),
-                    Addr("ResetBit", "Bit Reset", "M164"),
-                    Addr("ManualBit", "Bit Manual", "M162"),
-                    Addr("ResetErrorBit", "Bit Reset Error", "I500"),
-                    Addr("ErrorBit", "Bit Error", "I693"),
-                    Addr("PickOnlyBit", "Bit pick-only", ""),
-                    Addr("GDecodeReg", "G-Decode Reg", ""),
-                    Addr("CameraTrigger", "Bit PLC yêu cầu chụp (app đọc thấy 1 thì tự về 0)", "M601"),
                     Addr("DoneBit", "Bit vision xong (báo PLC)", "M300"),
                     Addr("OkBit", "Bit kết quả OK (báo PLC)", "M301"),
                     Addr("NgBit", "Bit kết quả NG (báo PLC)", "M302"),
@@ -228,7 +214,6 @@ namespace Communication.Common.Config
                     Addr("QrOkBit", "Bit đọc mã QR được (báo PLC)", "M304"),
                     Addr("QrFailBit", "Bit đọc mã QR KHÔNG được (báo PLC)", "M306"),
                     Addr("FovReg", "Thanh ghi FOV", "D600"),
-                    Addr("RunBit", "Bit chạy", "L1000"),
                     Addr("RobotLostBit", "Bit báo mất kết nối robot (1 = mất)", ""),
                     Addr("CameraLostBit", "Bit báo mất kết nối camera (1 = mất)", ""),
                     Addr("ScannerLostBit", "Bit báo mất kết nối scanner (1 = mất)", ""),
@@ -347,11 +332,22 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                     Ip(KeyIp, "IP", "192.168.0.1"),
                     Int(KeyPort, "Cổng", 5000, 1, 65535, "Kết nối"),
                     Int(KeyTimeoutMs, "Timeout (ms)", 2000, 100, 600000, "Kết nối"),
-                    Addr("ErrorBit", "Bit Error", "L871"),
                 }
             },
         };
 
+
+        /// <summary>
+        /// Ô địa chỉ PLC đã bỏ vì không có logic nào dùng. File cấu hình cũ còn các khóa này thì xóa khi mở (DeviceCatalog).
+        /// </summary>
+        public static readonly IReadOnlyDictionary<DeviceType, string[]> RemovedAddressKeys = new Dictionary<DeviceType, string[]>
+        {
+            [DeviceType.Camera] = new[] { "ErrorBit" },
+            [DeviceType.Scanner] = new[] { "TriggerBit", "PassBit", "FailBit", "ErrorBit" },
+            [DeviceType.PLC] = new[] { "StartBit", "StopBit", "ResetBit", "ManualBit", "ResetErrorBit", "ErrorBit",
+                                       "PickOnlyBit", "GDecodeReg", "CameraTrigger", "RunBit" },
+            [DeviceType.PC] = new[] { "ErrorBit" },
+        };
 
         public static DeviceTypeSchema For(DeviceType type) => All.First(s => s.Type == type);
     }
