@@ -286,10 +286,7 @@ namespace UI.Devices
                 Message = why.Length > 0 ? "Mất kết nối: " + why : "Mất kết nối";
                 if (Config.Type == DeviceType.Fixture)
                 {
-                    IsOpen = null;
-                    _ = PublishDoorAsync(DoorSignal.Closed, "mất kết nối khuôn");     // robot không vào khuôn app không điều khiển được
-                    SensorText = "MẤT KẾT NỐI";
-                    FixtureStateText = "Mất kết nối";
+                    MarkFixtureLost();                       // trạng thái chưa biết, báo PLC "không được vào"
                     Log("LỖI", $"MẤT KẾT NỐI {Name}: đường truyền bị ngắt");
                     _owner.StatusMessage = $"Mất kết nối {Name}";
                 }
@@ -327,7 +324,6 @@ namespace UI.Devices
 
         private void Log(string kind, string text)
         {
-            if (_quietPoll && kind != "LỖI") return;          // kiểm tra định kỳ: chỉ ghi nhật ký khi có lỗi
             _owner.AddFixtureLog(Name, kind, text);
         }
 

@@ -13,6 +13,7 @@ using UI.Devices.Plc;
 using UI.Devices.Robot;
 using Machine.Calibration;
 using Machine.Cycle;
+using Machine.Fixture;
 using Machine.Records;
 using UI.Common;
 

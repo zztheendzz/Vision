@@ -1,4 +1,4 @@
-﻿namespace UI.Devices
+﻿namespace Machine.Fixture
 {
     /// <summary>
     /// Tín hiệu cửa khuôn app đang báo cho PLC qua thanh ghi kết quả slot (D1001...). PLC / robot coi giá trị khác 0 là khuôn ĐANG MỞ, được vào.
