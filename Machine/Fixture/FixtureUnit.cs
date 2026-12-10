@@ -52,6 +52,9 @@ namespace Machine.Fixture
         public Guid Id => Config.Id;
         public string Name => Config.Name;
 
+        /// <summary>Kết nối TCP tới khuôn đang thông.</summary>
+        public bool IsConnected => _manager.IsConnected(Id);
+
         /// <summary>Số khuôn dùng trong lệnh (SS).</summary>
         public int FixtureNo => Config.GetInt("FixtureNo", 1);
 

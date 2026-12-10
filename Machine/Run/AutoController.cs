@@ -1,5 +1,6 @@
 ﻿using Communication.Camera;
 using Communication.Common;
+using Machine.Fixture;
 using Machine.Fov;
 using Vision.Core;
 
@@ -9,7 +10,8 @@ namespace Machine.Cycle
     /// Bật / tắt chạy tự động (hardware trigger). Gom phần "dựng chu kỳ" trước đây nằm trong RunViewModel:
     ///   - kiểm tra có bảng FOV, có PLC đang nối, đọc AutoSettings từ cấu hình PLC;
     ///   - đặt line trigger cứng cho từng camera theo cài đặt HIỆN TẠI;
-    ///   - tạo VisionCycle, bật, chuyển tiếp sự kiện ra ngoài; tắt thì chờ lượt đang chạy xong.
+    ///   - tạo VisionCycle, bật, chuyển tiếp sự kiện ra ngoài; tắt thì chờ lượt đang chạy xong;
+    ///   - bật / tắt luôn bắt tay robot – khuôn test (FixtureHandshake) nếu có: tự động là CẢ MÁY, không bật riêng từng phần.
     ///
     /// Không dùng WPF: sự kiện bắn từ luồng nền, giao diện tự chuyển về UI thread.
     /// Việc xử lý MỘT ảnh (chạy đồ thị) do người gọi đưa vào qua FrameProcessor.
@@ -19,6 +21,7 @@ namespace Machine.Cycle
         private readonly DeviceManager _devices;
         private readonly Action<string> _log;
         private VisionCycle? _cycle;               // khác null = đang tự động (kể cả đang tắt dở)
+        private FixtureHandshake? _fixtures;       // bắt tay robot – khuôn đang chạy cùng (null = máy không có / chưa đặt bit)
 
         public AutoController(DeviceManager devices, Action<string> log)
         {
@@ -38,14 +41,16 @@ namespace Machine.Cycle
         /// <summary>Chuyển tiếp VisionCycle.StateChanged. Bắn từ luồng nền.</summary>
         public event Action<CycleState>? StateChanged;
 
-        /// <summary>Chuyển tiếp VisionCycle.Faulted: chu kỳ tự tắt vì lỗi. Bắn từ luồng nền.</summary>
+        /// <summary>Chuyển tiếp VisionCycle.Faulted, hoặc bắt tay khuôn dừng vì lỗi: tự động phải tắt. Bắn từ luồng nền.</summary>
         public event Action<string>? Faulted;
 
         /// <summary>
         /// Bật tự động. Trả về null nếu bật được; ngược lại là câu báo lỗi để hiện cho người dùng (chưa bật gì).
         /// Gọi trên UI thread (không chờ gì lâu).
         /// </summary>
-        public string? Start(FovTable? table, FrameProcessor process)
+        /// <param name="fixtures">Bắt tay robot – khuôn chạy cùng (null nếu máy không có khuôn test). Bật SAU vòng vision;
+        /// không bật được thì tắt lại vòng vision và báo lỗi.</param>
+        public string? Start(FovTable? table, FrameProcessor process, FixtureHandshake? fixtures = null)
         {
             if (_cycle != null) return "Đang chạy tự động.";
             if (table == null) return "Chưa nạp bảng FOV.";
@@ -92,6 +97,21 @@ namespace Machine.Cycle
             _cycle = cycle;
             PlcName = settings.PlcName;
             CameraNames = cameras.Select(c => c.Name).ToList();
+
+            if (fixtures != null)
+            {
+                string? fxError = fixtures.Start();
+                if (fxError != null)
+                {
+                    _ = StopAsync();                // tắt lại vòng vision vừa bật (trả trigger camera)
+                    return "Bắt tay robot – khuôn: " + fxError;
+                }
+                if (fixtures.IsRunning)
+                {
+                    _fixtures = fixtures;
+                    fixtures.Stopped += OnFixturesStopped;
+                }
+            }
             return null;
         }
 
@@ -103,6 +123,15 @@ namespace Machine.Cycle
         {
             var cycle = _cycle;
             _cycle = null;                          // từ đây coi như đã tắt, không tắt hai lần
+
+            var fixtures = _fixtures;               // tắt bắt tay khuôn trước (nó tự báo PLC "không được vào" cho mọi khuôn)
+            _fixtures = null;
+            if (fixtures != null)
+            {
+                fixtures.Stopped -= OnFixturesStopped;
+                fixtures.Stop();
+            }
+
             if (cycle == null) return;
 
             try
@@ -128,5 +157,10 @@ namespace Machine.Cycle
 
         private void OnStateChanged(CycleState state) => StateChanged?.Invoke(state);
         private void OnFaulted(string reason) => Faulted?.Invoke(reason);
+
+        private void OnFixturesStopped(string reason)
+        {
+            if (_cycle != null) Faulted?.Invoke("Bắt tay robot – khuôn đã dừng: " + reason);
+        }
     }
 }

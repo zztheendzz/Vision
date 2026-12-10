@@ -3,7 +3,9 @@ using Communication.Common;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HalconDotNet;
+using Communication.Common.Config;
 using Machine.Cycle;
+using Machine.Fixture;
 using Machine.Fov;
 using Machine.Run;
 using System.Collections.ObjectModel;
@@ -59,7 +61,6 @@ namespace UI.Run
         private CancellationTokenSource? _cts;
         private GraphRunResult? _lastRun;
         private AutoRun? _auto;                     // ảnh chụp cài đặt lúc bật tự động; luồng nền của VisionCycle chỉ đọc cái này
-        private FixtureHandshakeRunner? _fixtureHs;
         private readonly AutoController _autoCtl;   // bật/tắt chu kỳ tự động (Machine)
 
         // ================= THUỘC TÍNH HIỂN THỊ =================
@@ -588,8 +589,8 @@ namespace UI.Run
                 _devices.CameraNames.FirstOrDefault(),
                 SaveResults ? SaveFolder : null);
 
-            // Kiểm tra PLC / bảng FOV / camera, đặt line trigger, bật VisionCycle (Machine.Cycle.AutoController)
-            string? error = _autoCtl.Start(FovTable, ProcessFrameAsync);
+            // Kiểm tra PLC / bảng FOV / camera, đặt line trigger, bật VisionCycle và bắt tay robot – khuôn (Machine.Cycle.AutoController)
+            string? error = _autoCtl.Start(FovTable, ProcessFrameAsync, CreateFixtureHandshake());
             if (error != null)
             {
                 _auto = null;
@@ -598,39 +599,37 @@ namespace UI.Run
             }
             _editor.IsLocked = true;                // khóa đồ thị ngay: luồng nền đang đọc nó
 
-            if (FixtureRoot != null)
-            {
-                _fixtureHs ??= CreateFixtureHandshake(FixtureRoot);
-                string? hsError = _fixtureHs.Start();
-                if (hsError != null)
-                {
-                    await StopAutoAsync("Không bật được bắt tay robot–khuôn.");
-                    _dialogs.ShowError("Bắt tay robot–khuôn: " + hsError);
-                    return;
-                }
-            }
-
             StatusText = $"Tự động (chạy thật): chờ hardware trigger – {string.Join(", ", _autoCtl.CameraNames)}";
             AppendLog($"--- Bật chạy tự động {DateTime.Now:HH:mm:ss} (hardware trigger, PLC {_autoCtl.PlcName}) ---");
         }
 
-        private FixtureHandshakeRunner CreateFixtureHandshake(DeviceConfigViewModel root)
+        /// <summary>
+        /// Bắt tay robot – khuôn cho lượt tự động này (null nếu chưa nối danh sách thiết bị). Lệnh khuôn chạy trên luồng giao diện
+        /// (cùng luồng với cổng nhận 5002), nên onOwner chuyển việc về Dispatcher. Dừng vì lỗi thì AutoController báo qua Faulted.
+        /// </summary>
+        private FixtureHandshake? CreateFixtureHandshake()
         {
-            var hs = new FixtureHandshakeRunner(root, PostLog);
-            hs.Stopped += reason => _ui.Post(async _ =>
-            {
-                if (!_autoCtl.IsRunning) return;
-                await StopAutoAsync("Tự động DỪNG (khuôn test): " + reason);
-                _dialogs.ShowError("Bắt tay robot–khuôn đã dừng:\n" + reason);
-            }, null);
-            return hs;
+            var root = FixtureRoot;
+            if (root == null) return null;
+            return new FixtureHandshake(
+                root.Catalog,
+                root.Manager,
+                () => root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d.FixtureUnit != null)
+                                  .Select(d => d.FixtureUnit!).ToList(),
+                root.Jobs,
+                work =>
+                {
+                    var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                    if (dispatcher == null || dispatcher.CheckAccess()) return work();
+                    return dispatcher.InvokeAsync(work).Task.Unwrap();
+                },
+                PostLog);
         }
 
         /// <summary>Tắt tự động: chờ lượt đang chạy xong (VisionCycle lo), tắt bắt tay khuôn. Gọi trên UI thread.</summary>
         private async Task StopAutoAsync(string message)
         {
             bool wasRunning = _autoCtl.IsRunning;
-            _fixtureHs?.Stop();
 
             if (wasRunning)
             {
@@ -890,7 +889,6 @@ namespace UI.Run
         {
             // Cố tắt tự động (trả trigger camera). Tối đa 3 s: không treo lúc đóng app.
             _autoCtl.Stop(TimeSpan.FromSeconds(3));
-            _fixtureHs?.Dispose();
             _cts?.Cancel();
             ClearDisplay();
         }
