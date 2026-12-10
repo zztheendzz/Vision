@@ -14,6 +14,7 @@ using System.Windows.Threading;
 using UI.Common;
 using Machine.Calibration;
 using Machine.Cycle;
+using Machine.Fixture;
 using Machine.Records;
 using UI.Calibration;
 using UI.Run;
@@ -47,7 +48,7 @@ namespace UI.Devices
         public DeviceManager Manager { get; }
 
         /// <summary>Mã QR do vision quét ↔ khuôn test: hàng đợi, START, trạng thái lưu file.</summary>
-        public TestJobCoordinator Jobs { get; }
+        public TestJobQueue Jobs { get; }
 
         /// <summary>Có thay đổi chưa lưu không (cửa sổ cấu hình hỏi trước khi đóng).</summary>
         public bool IsDirty { get; private set; }
@@ -142,6 +143,24 @@ namespace UI.Devices
         }
 
         /// <summary>Thêm một dòng vào nhật ký khuôn test (gọi từ luồng nào cũng được).</summary>
+        /// <summary>
+        /// Gửi START:&lt;mã&gt; cho khuôn số <paramref name="fixtureNo"/> (dùng cho hàng đợi mã). Lệnh khuôn hiện chạy trên luồng giao diện:
+        /// gọi từ luồng nền thì chuyển sang luồng giao diện. null = START_OK, ngược lại là lý do lỗi.
+        /// </summary>
+        private Task<string?> SendStartOnUiAsync(int fixtureNo, string code)
+        {
+            async Task<string?> Send()
+            {
+                var fixture = Devices.FirstOrDefault(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d.FixtureNo == fixtureNo);
+                if (fixture == null) return $"không có khuôn số {fixtureNo:00} đang bật";
+                return await fixture.SendStartAsync(code);
+            }
+
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) return Send();
+            return dispatcher.InvokeAsync(Send).Task.Unwrap();
+        }
+
         public void AddFixtureLog(string source, string kind, string text)
         {
             AddCommLog(source, kind, text);                   // cũng hiện ở nhật ký giao tiếp của màn hình chính
@@ -335,7 +354,7 @@ namespace UI.Devices
             _dialogs = dialogs;
             _catalog = store.Load();
             Manager = new DeviceManager(_catalog);
-            Jobs = new TestJobCoordinator(this);
+            Jobs = new TestJobQueue(_catalog, SendStartOnUiAsync, (kind, text) => AddFixtureLog("Mã test", kind, text));
             RawTrace.Frame += OnRawFrame;
             RawTrace.Frame += OnCommFrame;
             CommTrace.Entry += OnCommEntry;

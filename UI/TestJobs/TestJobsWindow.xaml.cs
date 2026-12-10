@@ -26,13 +26,14 @@ using UI.Properties;
 using UI.Run;
 using UI.Toolbox;
 using UI.Services;
+using Machine.Fixture;
 
 namespace UI.TestJobs
 {
     /// <summary>Xem và xử lý mã test: hàng đợi mã đã quét, mã đang gắn với từng khuôn, xác nhận sau khi app tắt.</summary>
     public partial class TestJobsWindow : Window
     {
-        private readonly TestJobCoordinator _jobs;
+        private readonly TestJobQueue _jobs;
 
         private sealed record JobRow(string Fixture, string Code, string Step, string Result, string At, string Note)
         {
@@ -41,7 +42,7 @@ namespace UI.TestJobs
 
         private sealed record QueueRow(int Index, string Code, string At, string Status);
 
-        public TestJobsWindow(TestJobCoordinator jobs)
+        public TestJobsWindow(TestJobQueue jobs)
         {
             InitializeComponent();
             _jobs = jobs;

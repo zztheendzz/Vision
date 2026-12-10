@@ -1,23 +1,10 @@
 ﻿using Communication.Common.Config;
 using Communication.Fixtures;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Text;
+using Machine.Records;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using UI.Devices;
-using UI.Devices.Camera;
-using UI.Devices.Fixture;
-using UI.Devices.Plc;
-using UI.Devices.Robot;
-using Machine.Calibration;
-using Machine.Cycle;
 
-using UI.Common;
-using Machine.Records;
-
-namespace UI.Services
+namespace Machine.Fixture
 {
     /// <summary>Bước của một mã đang gắn với một khuôn.</summary>
     public enum JobStep
@@ -71,7 +58,7 @@ namespace UI.Services
     /// Khi bật: hỏi STATE từng khuôn, kết quả quyết định bước tiếp; khuôn không trả lời thì giữ nguyên, đánh dấu cần kiểm tra.
     /// Hàng đợi đọc từ file chưa dùng được cho đến khi người dùng xác nhận.
     /// </summary>
-    public sealed class TestJobCoordinator
+    public sealed class TestJobQueue
     {
         private static readonly JsonSerializerOptions Options = new()
         {
@@ -79,7 +66,9 @@ namespace UI.Services
             Converters = { new JsonStringEnumConverter() }
         };
 
-        private readonly DeviceConfigViewModel _root;
+        private readonly DeviceCatalog _catalog;
+        private readonly Func<int, string, Task<string?>> _sendStart;
+        private readonly Action<string, string> _log;
         private readonly object _lock = new();
         private readonly string _path;
         private List<QueuedCode> _queue = new();
@@ -91,9 +80,14 @@ namespace UI.Services
         /// <summary>Có thay đổi (hàng đợi hoặc trạng thái): cửa sổ hiển thị tự làm mới. Có thể bắn từ luồng nền.</summary>
         public event Action? Changed;
 
-        public TestJobCoordinator(DeviceConfigViewModel root, string? path = null)
+        /// <param name="sendStart">Gửi START:&lt;mã&gt; cho khuôn số (số khuôn, mã); trả null nếu START_OK, ngược lại là lý do lỗi.
+        /// Giao diện tự chuyển sang đúng luồng nếu cần.</param>
+        /// <param name="log">Ghi nhật ký mã test: (loại: TEST / LỖI, nội dung).</param>
+        public TestJobQueue(DeviceCatalog catalog, Func<int, string, Task<string?>> sendStart, Action<string, string> log, string? path = null)
         {
-            _root = root;
+            _catalog = catalog;
+            _sendStart = sendStart;
+            _log = log;
             _path = path ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "test_jobs.json");
             Load();
@@ -105,7 +99,7 @@ namespace UI.Services
         /// Cài đặt khuôn test "Gửi START:mã cho khuôn sau khi đóng" (mặc định bật). Tắt (để thử): vẫn gắn mã và chạy chu trình như thường
         /// nhưng KHÔNG gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra.
         /// </summary>
-        public bool SendStart => _root.Catalog.GetGroupValueOrDefault(DeviceType.Fixture, "SendStart") != "false";
+        public bool SendStart => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "SendStart") != "false";
 
         // ---------- Đọc ra ----------
 
@@ -231,10 +225,7 @@ namespace UI.Services
             string? error = null;
             try
             {
-                var fixture = await OnUi(() => _root.Devices.FirstOrDefault(d => d.Config.Type == DeviceType.Fixture
-                                                                                   && d.Enabled && d.FixtureNo == fixtureNo));
-                if (fixture == null) error = $"không có khuôn số {fixtureNo:00} đang bật";
-                else error = await OnUiResult(() => fixture.SendStartAsync(job.Code));       // null = START_OK
+                error = await _sendStart(fixtureNo, job.Code);       // null = START_OK
             }
             catch (Exception ex) { error = ex.Message; }
 
@@ -252,7 +243,7 @@ namespace UI.Services
 
         // ---------- Kết quả từ khuôn ----------
 
-        /// <summary>Khuôn báo trạng thái slot (B / P / R / F / I / E). Gọi từ DeviceViewModel.ApplyLine.</summary>
+        /// <summary>Khuôn báo trạng thái slot (B / P / R / F / I / E). Gọi khi FixtureUnit báo SlotResult.</summary>
         public void OnSlotResult(int fixtureNo, SlotState state)
         {
             string? message = null;
@@ -374,7 +365,7 @@ namespace UI.Services
         /// Hỏi STATE một khuôn. Trả lời B/P/F/R cập nhật bản ghi (qua OnSlotResult). Không trả lời / không nối được thì
         /// giữ nguyên, ghi chú cần kiểm tra, KHÔNG gửi lại START. Gọi trên luồng giao diện.
         /// </summary>
-        public async Task ReconcileAsync(DeviceViewModel fixture)
+        public async Task ReconcileAsync(FixtureUnit fixture)
         {
             int no = fixture.FixtureNo;
             lock (_lock)
@@ -383,7 +374,7 @@ namespace UI.Services
                 if (job != null) job.AwaitingState = true;
             }
 
-            await fixture.RunFixtureCommandAsync(FixtureCommand.State);
+            await fixture.RunCommandAsync(FixtureCommand.State);
 
             string code;
             lock (_lock)
@@ -443,20 +434,10 @@ namespace UI.Services
             }
             catch (Exception ex)
             {
-                _root.AddFixtureLog("Mã test", "LỖI", "Không ghi được " + _path + ": " + ex.Message);
+                _log("LỖI", "Không ghi được " + _path + ": " + ex.Message);
             }
         }
 
-        private void Log(string text, bool error = false)
-            => _root.AddFixtureLog("Mã test", error ? "LỖI" : "TEST", text);
-
-        private static Task<T> OnUi<T>(Func<T> f)
-            => System.Windows.Application.Current.Dispatcher.InvokeAsync(f).Task;
-
-        private static Task<T> OnUiResult<T>(Func<Task<T>> f)
-            => System.Windows.Application.Current.Dispatcher.InvokeAsync(f).Task.Unwrap();
-
-        private static Task OnUiTask(Func<Task> f)
-            => System.Windows.Application.Current.Dispatcher.InvokeAsync(f).Task.Unwrap();
+        private void Log(string text, bool error = false) => _log(error ? "LỖI" : "TEST", text);
     }
 }

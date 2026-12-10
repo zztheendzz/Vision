@@ -381,7 +381,7 @@ namespace UI.Services
             {
                 ct.ThrowIfCancellationRequested();
                 if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
-                try { await OnUiTaskAsync(() => _root.Jobs.ReconcileAsync(d)); }       // hỏi STATE; trả lời B/P/R cập nhật mã đang test
+                try { if (d.FixtureUnit is { } unit) await OnUiTaskAsync(() => _root.Jobs.ReconcileAsync(unit)); }       // hỏi STATE; trả lời B/P/R cập nhật mã đang test
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
             }
 
