@@ -24,7 +24,6 @@ using UI.Run;
 using UI.Properties;
 using UI.Toolbox;
 using UI.Fov;
-using UI.Services;
 
 namespace UI.Main
 {
@@ -74,9 +73,10 @@ namespace UI.Main
             Toolbox = new ToolboxViewModel();
             Properties = new PropertyPanelViewModel();
             FovTable.Load();
-            Run = new RunViewModel(Editor, dialogs, new OffsetDispatcher(Devices.Manager, () => PlcMap?.Map), Devices.Manager) { FixtureRoot = Devices, FovTable = FovTable };
+            var offsets = new OffsetDispatcher(Devices.Manager, () => PlcMap?.Map);     // ghi độ bù: dùng chung chạy tự động và chụp cố định
+            Run = new RunViewModel(Editor, dialogs, offsets, Devices.Manager) { FixtureRoot = Devices, FovTable = FovTable };
             Roi = new RoiEditorViewModel(Editor, Properties);
-            AutoCal = new AutoCalibrationViewModel(Devices.Manager, Run, dialogs, () => PlcMap?.Map);
+            AutoCal = new AutoCalibrationViewModel(Devices.Manager, Run, dialogs, offsets);
             PlcMap = new PlcMapViewModel(Devices.Manager, dialogs);
             PlcMap.AttachDevices(Devices);          // địa chỉ PLC trong cấu hình thiết bị cũng sửa ở cửa sổ Bảng tín hiệu
 

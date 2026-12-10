@@ -6,7 +6,6 @@ using Machine.Calibration;
 using Machine.Cycle;
 using Machine.Records;
 using UI.Common;
-using UI.Services;
 
 namespace UI.Calibration
 {

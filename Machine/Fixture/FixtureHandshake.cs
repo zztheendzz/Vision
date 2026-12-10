@@ -2,6 +2,7 @@
 using Communication.Common.Config;
 using Communication.Fixtures;
 using Communication.Plc;
+using Machine.Signals;
 using System.Globalization;
 
 namespace Machine.Fixture
@@ -70,9 +71,9 @@ namespace Machine.Fixture
             if (picked.Length == 0 && placed.Length == 0) return null;
             if (reg.Length == 0) return "Chưa đặt thanh ghi số khuôn đích (Hs.FixtureReg) cho bắt tay robot–khuôn.";
 
-            var plcs = _manager.ConnectedPlcs();
-            if (plcs.Count == 0) return "Chưa có PLC nào kết nối (cần cho bắt tay robot–khuôn).";
-            var (cfg, plc) = plcs[0];
+            // PLC chính của máy (cùng PLC với vòng vision và ghi độ bù)
+            if (MachinePlc.Find(_manager) is not { } main) return MachinePlc.MissingText(_manager) + " (cần cho bắt tay robot–khuôn)";
+            var (cfg, plc) = main;
 
             int openDelay = GroupInt("Hs.OpenDelayMs", 0, 0, 600000);
             int closeDelay = GroupInt("Hs.CloseDelayMs", 0, 0, 600000);

@@ -83,9 +83,9 @@ namespace Machine.Cycle
             if (map == null)
                 return new DispatchResult(true, false, "Chưa có bảng tín hiệu PLC: KHÔNG ghi được độ bù.");
 
-            var plc = FindPlc(s.Source);
+            var plc = MachinePlc.Driver(_devices);
             if (plc == null)
-                return new DispatchResult(true, false, "PLC chưa kết nối: KHÔNG ghi được độ bù.");
+                return new DispatchResult(true, false, MachinePlc.MissingText(_devices) + " KHÔNG ghi được độ bù.");
 
             // 6. Danh sách nhóm cần ghi
             var jobs = new List<(string Name, string Prefix, RobotOffset Offset, string Note)>();
@@ -137,7 +137,7 @@ namespace Machine.Cycle
         /// </summary>
         private Settings ReadSettings()
         {
-            var cfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled);
+            var cfg = MachinePlc.Robot(_devices);
 
             string source = cfg?.GetString("PlcSource").Trim() ?? "";
             if (source.Length == 0) source = DeviceSchemas.PlcSourcePlace;
@@ -150,11 +150,25 @@ namespace Machine.Cycle
             return new Settings(place, pick, maxMm, maxDeg, cfg);
         }
 
-        /// <summary>PLC gắn với cấu hình robot (ô "PLC nguồn"), không có thì PLC đầu tiên đang nối.</summary>
-        private IPlcDriver? FindPlc(DeviceConfig? source)
-            => source != null
-                ? _devices.PlcFor(source)
-                : _devices.ConnectedPlcs().Select(p => p.Driver).FirstOrDefault();
+        // ================= GHI MỘT NHÓM (chụp cố định) =================
+
+        /// <summary>
+        /// Ghi một độ bù đã tính sẵn (chụp tại vị trí cố định) vào nhóm thanh ghi đặt (Pos.Calib) hoặc gắp (Pos.CalibPick)
+        /// của PLC chính, giới hạn an toàn lấy từ cấu hình robot. Trước đây nằm trong AutoCalibrationViewModel.
+        /// </summary>
+        public async Task<(bool Ok, string Message)> WriteOneAsync(RobotOffset offset, bool place, CancellationToken ct)
+        {
+            var map = _plcMap();
+            if (map == null) return (false, "Chưa có bản đồ tín hiệu PLC.");
+
+            var plc = MachinePlc.Driver(_devices);
+            if (plc == null) return (false, MachinePlc.MissingText(_devices));
+
+            var s = ReadSettings();
+            string prefix = place ? PlcOffsetWriter.PlacePrefix : PlcOffsetWriter.PickPrefix;
+            var result = await PlcOffsetWriter.WriteAsync(plc, map, offset.Dx, offset.Dy, 0, offset.Drz, s.MaxMm, s.MaxDeg, ct, prefix);
+            return (result.Success, result.Message);
+        }
 
         // ================= HỖ TRỢ =================
 

@@ -22,7 +22,6 @@ using UI.Devices;
 using UI.Run;
 using UI.Fov;
 using UI.Main;
-using UI.Services;
 
 namespace UI.Calibration
 {
@@ -40,7 +39,7 @@ namespace UI.Calibration
         private readonly DeviceManager _devices;
         private readonly RunViewModel _run;
         private readonly IDialogService _dialogs;
-        private readonly Func<PlcMap?>? _plcMap;
+        private readonly OffsetDispatcher _offsets;
         private readonly IProgress<string> _progress;
         private readonly IProgress<CaptureSample> _captureProgress;
         private readonly Action<CaptureSample> _onSample;
@@ -226,54 +225,34 @@ namespace UI.Calibration
 
         private bool _loadingReference;
 
-        private sealed record ReferenceFile(bool Taught, double X, double Y, double Rz);
-
-        private static string ReferencePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "fixed_shot_reference.json");
-
         partial void OnReferenceTaughtChanged(bool value) => SaveReference();
         partial void OnRefXChanged(double value) => SaveReference();
         partial void OnRefYChanged(double value) => SaveReference();
         partial void OnRefRzChanged(double value) => SaveReference();
 
+        /// <summary>Đọc vị trí chuẩn đã lưu (Machine.Calibration.FixedShotReferenceStore). Không đọc được: coi như chưa dạy.</summary>
         private void LoadReference()
         {
-            try
-            {
-                if (!File.Exists(ReferencePath)) return;
-                var file = JsonSerializer.Deserialize<ReferenceFile>(File.ReadAllText(ReferencePath));
-                if (file == null || !double.IsFinite(file.X) || !double.IsFinite(file.Y) || !double.IsFinite(file.Rz)) return;
-                _loadingReference = true;
-                RefX = file.X; RefY = file.Y; RefRz = file.Rz; ReferenceTaught = file.Taught;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                // Không đọc được: coi như chưa dạy, buộc người dùng dạy lại (an toàn hơn dùng số cũ không chắc đúng)
-            }
+            if (FixedShotReferenceStore.Load() is not { } file) return;
+            _loadingReference = true;
+            try { RefX = file.X; RefY = file.Y; RefRz = file.Rz; ReferenceTaught = file.Taught; }
             finally { _loadingReference = false; }
         }
 
         private void SaveReference()
         {
             if (_loadingReference) return;
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(ReferencePath)!);
-                File.WriteAllText(ReferencePath, JsonSerializer.Serialize(new ReferenceFile(ReferenceTaught, RefX, RefY, RefRz)));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                AppendLog("[cảnh báo] Không lưu được vị trí chuẩn: " + ex.Message);
-            }
+            string? error = FixedShotReferenceStore.Save(new FixedShotReference(ReferenceTaught, RefX, RefY, RefRz));
+            if (error != null) AppendLog("[cảnh báo] Không lưu được vị trí chuẩn: " + error);
         }
 
-        /// <param name="plcMap">Lấy bản đồ tín hiệu PLC hiện hành (địa chỉ thanh ghi Calib để ghi độ bù).</param>
-        public AutoCalibrationViewModel(DeviceManager devices, RunViewModel run, IDialogService dialogs, Func<PlcMap?>? plcMap = null)
+        /// <param name="offsets">Ghi độ bù xuống PLC (dùng chung với chạy tự động: cùng PLC, cùng giới hạn an toàn).</param>
+        public AutoCalibrationViewModel(DeviceManager devices, RunViewModel run, IDialogService dialogs, OffsetDispatcher offsets)
         {
             _devices = devices;
             _run = run;
             _dialogs = dialogs;
-            _plcMap = plcMap;
+            _offsets = offsets;
             _progress = new Progress<string>(AppendLog);       // tạo trên UI thread: báo tiến độ tự về UI thread
             _captureProgress = new Progress<CaptureSample>(AddCapture);
             _onSample = _captureProgress.Report;
@@ -504,31 +483,9 @@ namespace UI.Calibration
             }
         }
 
-        /// <summary>Ghi độ bù vào thanh ghi PLC (nhóm đặt hoặc gắp), giới hạn lấy từ cấu hình robot nếu có.</summary>
-        private async Task<(bool Ok, string Message)> SendOffsetToPlcAsync(RobotOffset offset, CancellationToken ct)
-        {
-            var map = _plcMap?.Invoke();
-            if (map == null) return (false, "Chưa có bản đồ tín hiệu PLC.");
-
-            var robotCfg = _devices.RobotConfigs.FirstOrDefault(c => c.Enabled)
-                           ?? _devices.RobotConfigs.FirstOrDefault(c => c.Enabled);
-
-            IPlcDriver? plc = null;
-            if (robotCfg != null) plc = _devices.PlcFor(robotCfg);
-            if (plc == null)
-            {
-                var plcs = _devices.ConnectedPlcs();
-                if (plcs.Count > 0) { var (_, first) = plcs[0]; plc = first; }
-            }
-            if (plc == null) return (false, "PLC chưa kết nối.");
-
-            double maxMm = robotCfg?.GetDouble("MaxOffsetMm", 50) ?? 50;
-            double maxDeg = robotCfg?.GetDouble("MaxOffsetDeg", 30) ?? 30;
-            string prefix = UseCalibPlaceGroup ? PlcOffsetWriter.PlacePrefix : PlcOffsetWriter.PickPrefix;
-
-            var result = await PlcOffsetWriter.WriteAsync(plc, map, offset.Dx, offset.Dy, 0, offset.Drz, maxMm, maxDeg, ct, prefix);
-            return (result.Success, result.Message);
-        }
+        /// <summary>Ghi độ bù vào thanh ghi PLC (nhóm đặt hoặc gắp): Machine.Cycle.OffsetDispatcher.WriteOneAsync.</summary>
+        private Task<(bool Ok, string Message)> SendOffsetToPlcAsync(RobotOffset offset, CancellationToken ct)
+            => _offsets.WriteOneAsync(offset, place: UseCalibPlaceGroup, ct);
 
         // ================= HỖ TRỢ =================
 

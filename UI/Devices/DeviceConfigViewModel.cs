@@ -16,6 +16,7 @@ using Machine.Calibration;
 using Machine.Cycle;
 using Machine.Fixture;
 using Machine.Records;
+using Machine.Signals;
 using UI.Calibration;
 using UI.Run;
 using UI.Devices.Camera;
@@ -24,7 +25,6 @@ using UI.Devices.Plc;
 using UI.Devices.Robot;
 using UI.Fov;
 using UI.Main;
-using UI.Services;
 
 namespace UI.Devices
 {
@@ -82,7 +82,8 @@ namespace UI.Devices
             if (dispatcher == null || dispatcher.CheckAccess()) Add();
             else dispatcher.BeginInvoke(Add);
         }
-
+        [RelayCommand]
+        private void ClearFixtureLog() => FixtureLog.Clear();
         [RelayCommand]
         private void ClearRawLog() => RawLog.Clear();
 
@@ -181,156 +182,52 @@ namespace UI.Devices
         /// <summary>Dòng cảnh báo các thiết bị bật mà đang không nối được (rỗng = bình thường). Hiện ở thanh trạng thái.</summary>
         [ObservableProperty] private string _connectionAlert = "";
 
-        private static readonly (DeviceType Type, string Field)[] LostBits =
-        {
-            (DeviceType.Robot, "RobotLostBit"), (DeviceType.Camera, "CameraLostBit"),
-            (DeviceType.Scanner, "ScannerLostBit"), (DeviceType.Fixture, "FixtureLostBit"),
-        };
-
-        private readonly Dictionary<string, bool> _lostWritten = new();   // "plcId|địa chỉ" → giá trị đã ghi
+        private readonly LostLinkReporter _lostReporter;
         private HashSet<Guid> _lostIds = new();
-        private bool _lostBusy;
 
         /// <summary>
-        /// Thiết bị bật mà không nối (hoặc khuôn test không trả lời) coi là mất kết nối: hiện cảnh báo,
-        /// và ghi bit tương ứng của loại đó lên PLC (1 = mất, 0 = bình thường). Chỉ ghi khi giá trị đổi; PLC nối lại thì ghi lại.
+        /// Thiết bị bật mà không nối (hoặc khuôn test không trả lời) coi là mất kết nối: hiện cảnh báo ở đây,
+        /// còn ghi bit lên PLC do Machine.Signals.LostLinkReporter làm.
         /// </summary>
         private async Task ReportLostAsync()
         {
-            if (_lostBusy) return;
-            _lostBusy = true;
-            try
+            var lost = Devices.Where(d => d.Config.Type != DeviceType.PC && d.Enabled && !d.IsConnected).ToList();
+            var ids = lost.Select(d => d.Id).ToHashSet();
+            foreach (var d in lost.Where(d => !_lostIds.Contains(d.Id)))
             {
-                var lost = Devices.Where(d => d.Config.Type != DeviceType.PC && d.Enabled && !d.IsConnected).ToList();
-                var ids = lost.Select(d => d.Id).ToHashSet();
-
-                foreach (var d in lost.Where(d => !_lostIds.Contains(d.Id)))
-                {
-                    string text = $"MẤT KẾT NỐI {d.Name}";
-                    StatusMessage = text;
-                    if (d.Config.Type != DeviceType.Fixture) AddFixtureLog(d.Name, "LỖI", text);
-                }
-                foreach (var d in Devices.Where(d => _lostIds.Contains(d.Id) && !ids.Contains(d.Id)))
-                    StatusMessage = $"{d.Name} đã nối lại";
-                _lostIds = ids;
-
-                ConnectionAlert = lost.Count == 0 ? "" : "⚠ Mất kết nối: " + string.Join(", ", lost.Select(d => d.Name));
-
-                var plcs = Manager.ConnectedPlcs();
-                var plcIds = plcs.Select(p => p.Config.Id).ToHashSet();
-                foreach (string key in _lostWritten.Keys.Where(k => !plcIds.Contains(Guid.Parse(k.Split('|')[0]))).ToList())
-                    _lostWritten.Remove(key);                      // PLC vừa mất / nối lại: ghi lại từ đầu
-
-                foreach (var (cfg, plc) in plcs)
-                    foreach (var (type, field) in LostBits)
-                    {
-                        string address = cfg.GetString(field).Trim();
-                        if (address.Length == 0) continue;
-
-                        bool value = lost.Any(d => d.Config.Type == type);
-                        string key = $"{cfg.Id}|{address}";
-                        if (_lostWritten.TryGetValue(key, out bool last) && last == value) continue;
-                        try
-                        {
-                            await plc.WriteBitAsync(address, value);
-                            _lostWritten[key] = value;
-                            AddFixtureLog(cfg.Name, "PLC", $"Báo mất kết nối {type}: {address} = {(value ? 1 : 0)}");
-                        }
-                        catch (Exception ex)
-                        {
-                            AddFixtureLog(cfg.Name, "LỖI", $"Không ghi được bit mất kết nối {address}: {ex.Message}");
-                        }
-                    }
+                string text = $"MẤT KẾT NỐI {d.Name}";
+                StatusMessage = text;
+                if (d.Config.Type != DeviceType.Fixture) AddFixtureLog(d.Name, "LỖI", text);
             }
-            finally { _lostBusy = false; }
+            foreach (var d in Devices.Where(d => _lostIds.Contains(d.Id) && !ids.Contains(d.Id)))
+                StatusMessage = $"{d.Name} đã nối lại";
+            _lostIds = ids;
+            ConnectionAlert = lost.Count == 0 ? "" : "⚠ Mất kết nối: " + string.Join(", ", lost.Select(d => d.Name));
+
+            await _lostReporter.ReportAsync(lost.Select(d => d.Config.Type).Distinct().ToList());
         }
 
-        // ---------- Cổng nhận của khuôn test ----------
+        // ---------- Cổng nhận của khuôn test (logic ở Machine.Fixture.FixtureInbound) ----------
 
         /// <summary>Tình trạng cổng nhận, hiện ở tab Khuôn test: đang nghe, hoặc lý do chưa mở.</summary>
         [ObservableProperty] private string _listenerStatus = "Cổng nhận: chưa kiểm tra";
 
-        private FixtureListener? _listener;
-        private string _listenerKey = "";       // cổng + ký tự kết thúc đang dùng (hoặc đã thử mà lỗi)
+        private readonly FixtureInbound _inbound;
 
-        /// <summary>
-        /// Giữ máy chủ nghe "Cổng nhận" đúng với cấu hình: chạy khi có khuôn đang bật ở chế độ TCP Split, tắt khi không còn.
-        /// Gọi định kỳ; đổi cổng hoặc ký tự kết thúc thì tự nghe lại. Cổng bị chiếm chỉ báo lỗi một lần cho tới khi cấu hình đổi.
-        /// </summary>
-        private void SyncFixtureListener()
-        {
-            try { SyncFixtureListenerCore(); }
-            catch (Exception ex) { ListenerStatus = "Cổng nhận: lỗi " + ex.Message; }
-        }
+        /// <summary>Mọi khuôn test (bật hay không) đã có FixtureUnit. Gọi trên luồng giao diện.</summary>
+        private IReadOnlyList<FixtureUnit> FixtureUnits()
+            => Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.FixtureUnit != null)
+                      .Select(d => d.FixtureUnit!).ToList();
 
-        private void SyncFixtureListenerCore()
-        {
-            string mode = _catalog.GetGroupValue(DeviceType.Fixture, DeviceSchemas.KeyMode);
-            bool anyEnabled = Devices.Any(d => d.Config.Type == DeviceType.Fixture && d.Enabled);
-            bool want = mode == "TCP Split" && anyEnabled;
-
-            string key = "";
-            int port = 0;
-            string term = "";
-            if (want)
-            {
-                term = _catalog.GetGroupValue(DeviceType.Fixture, DeviceSchemas.KeyRx);
-                int.TryParse(_catalog.GetGroupValue(DeviceType.Fixture, "ListenPort"), out port);
-                key = $"{port}|{term}";
-            }
-            else
-            {
-                key = "";
-                ListenerStatus = mode != "TCP Split"
-                    ? $"Cổng nhận: chưa mở (chế độ khuôn test là '{mode}', cần 'TCP Split')"
-                    : "Cổng nhận: chưa mở (chưa có khuôn nào được tick Bật)";
-            }
-
-            if (key == _listenerKey) return;
-
-            _listener?.Dispose();
-            _listener = null;
-            _listenerKey = key;
-            if (!want || port <= 0) return;
-
-            try
-            {
-                var listener = new FixtureListener(port, Escapes.ToBytes(term));
-                listener.LineReceived += (remote, line) => OnFixtureLine(remote, line);
-                listener.Info += text => AddFixtureLog("Cổng nhận", "INFO", text);
-                listener.Start();
-                _listener = listener;
-                ListenerStatus = $"Cổng nhận: đang nghe cổng {port}";
-                AddFixtureLog("Cổng nhận", "INFO", $"Đang nghe cổng {port}");
-            }
-            catch (Exception ex)
-            {
-                ListenerStatus = $"Cổng nhận: KHÔNG nghe được cổng {port} ({ex.Message})";
-                AddFixtureLog("Cổng nhận", "LỖI", $"Không nghe được cổng {port}: {ex.Message}");
-            }
-        }
-
-        /// <summary>Có dòng từ khuôn gửi về: ghi nhật ký và đưa cho khuôn có số khuôn (SS) khớp.</summary>
-        private void OnFixtureLine(string remote, string line)
+        /// <summary>Chạy một việc trên luồng giao diện (các khuôn đang chạy trên luồng này), không chờ.</summary>
+        private static void PostToUi(Action work)
         {
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
-            void Handle()
-            {
-                AddFixtureLog("Cổng nhận", "NHẬN", $"{remote}: {line}");
-                var fixtures = Devices.Where(d => d.Config.Type == DeviceType.Fixture).ToList();
-                bool handled = fixtures.Any(d => d.ApplyLine(line));                 // kết quả slot: P_01_02...
-                if (!handled)
-                    foreach (var d in fixtures) handled |= d.TryApplyReply(line);    // trả lời lệnh: OPEN_01_OK, YES_01, OPENED_01, OPEN_ALL_OK...
-                Types.FirstOrDefault(t => t.IsFixture)?.NoteInbound(remote, line);   // khuôn lạ tự nối vào: đưa vào bảng quét
-                if (!handled) AddFixtureLog("Cổng nhận", "INFO", "Dòng này không khớp mẫu kết quả hay trả lời lệnh nào, hoặc số khuôn không có trong danh sách");
-            }
-
-            if (dispatcher == null || dispatcher.CheckAccess()) Handle();
-            else dispatcher.BeginInvoke(Handle);
+            if (dispatcher == null || dispatcher.CheckAccess()) work();
+            else dispatcher.BeginInvoke(work);
         }
 
-        [RelayCommand]
-        private void ClearFixtureLog() => FixtureLog.Clear();
+        private void SyncFixtureListener() => _inbound.Sync();
 
         /// <summary>Chép toàn bộ nhật ký vào clipboard.</summary>
         [RelayCommand]
@@ -355,6 +252,11 @@ namespace UI.Devices
             _catalog = store.Load();
             Manager = new DeviceManager(_catalog);
             Jobs = new TestJobQueue(_catalog, SendStartOnUiAsync, (kind, text) => AddFixtureLog("Mã test", kind, text));
+            _lostReporter = new LostLinkReporter(Manager, AddFixtureLog);
+            _inbound = new FixtureInbound(_catalog, FixtureUnits, PostToUi, (kind, text) => AddFixtureLog("Cổng nhận", kind, text));
+            _inbound.StatusChanged += text => PostToUi(() => ListenerStatus = text);
+            _inbound.LineHandled += (remote, line, _) =>
+                Types.FirstOrDefault(t => t.IsFixture)?.NoteInbound(remote, line);   // khuôn lạ tự nối vào: đưa vào bảng quét
             RawTrace.Frame += OnRawFrame;
             RawTrace.Frame += OnCommFrame;
             CommTrace.Entry += OnCommEntry;
@@ -502,7 +404,7 @@ namespace UI.Devices
             _timer.Stop();
             _autoSave?.Stop();
             if (IsDirty) TrySaveQuietly();        // lưu nốt khi đóng
-            _listener?.Dispose();
+            _inbound.Dispose();
             RawTrace.Frame -= OnRawFrame;
             RawTrace.Frame -= OnCommFrame;
             CommTrace.Entry -= OnCommEntry;

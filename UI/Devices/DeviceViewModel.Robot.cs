@@ -14,6 +14,7 @@ using UI.Common;
 using UI.Run;
 using UI.Devices.Camera;
 using UI.Devices.Fixture;
+using Machine.Signals;
 
 
 namespace UI.Devices
@@ -56,39 +57,17 @@ namespace UI.Devices
         // ---------- Quyền điều khiển robot giữa PLC và app ----------
         // Một bit trên PLC nguồn (mặc định M305): 1 = PLC điều khiển robot, 0 = app điều khiển robot.
 
-        private string AuthorityBit => Config.GetString("IoEnaBit").Trim();
+        /// <summary>Ghi bit quyền (false = app giữ quyền, true = trả PLC): Machine.Signals.RobotAuthority.</summary>
+        private Task<string?> WriteAuthorityAsync(bool plcControls)
+            => RobotAuthority.WriteAsync(_owner.Manager, Config, plcControls);
 
-        /// <summary>Ghi bit quyền (false = app giữ quyền, true = trả PLC). Không có PLC nguồn / chưa đặt địa chỉ thì bỏ qua.</summary>
-        private async Task<string?> WriteAuthorityAsync(bool plcControls)
-        {
-            string bit = AuthorityBit;
-            var plc = _owner.Manager.PlcFor(Config);
-            if (bit.Length == 0 || plc == null) return null;
-            try
-            {
-                await plc.WriteBitAsync(bit, plcControls);
-                return $"bit quyền {bit} = {(plcControls ? 1 : 0)} ({(plcControls ? "PLC" : "app")} điều khiển)";
-            }
-            catch (Exception ex) { return $"không ghi được bit quyền {bit}: {ex.Message}"; }
-        }
-
-        /// <summary>Trước khi app điều khiển robot: nếu PLC đang giữ quyền (bit = 1) thì từ chối. Không có PLC / không đặt bit thì cho qua.</summary>
+        /// <summary>Trước khi app điều khiển robot: PLC đang giữ quyền thì từ chối và hiện lý do.</summary>
         private async Task<bool> EnsureAppControlAsync()
         {
-            string bit = AuthorityBit;
-            var plc = _owner.Manager.PlcFor(Config);
-            if (bit.Length == 0 || plc == null) return true;
-            try
-            {
-                if (!await plc.ReadBitAsync(bit)) return true;
-                Message = $"PLC đang điều khiển robot ({bit} = 1). Bấm 'Chiếm quyền' để app điều khiển";
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Message = $"Không đọc được bit quyền {bit}: {ex.Message}";
-                return false;
-            }
+            string? why = await RobotAuthority.WhyAppCannotControlAsync(_owner.Manager, Config);
+            if (why == null) return true;
+            Message = why;
+            return false;
         }
 
         [RelayCommand]

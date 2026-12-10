@@ -2,6 +2,7 @@
 using Communication.Common;
 using Machine.Fixture;
 using Machine.Fov;
+using Machine.Signals;
 using Vision.Core;
 
 namespace Machine.Cycle
@@ -55,9 +56,9 @@ namespace Machine.Cycle
             if (_cycle != null) return "Đang chạy tự động.";
             if (table == null) return "Chưa nạp bảng FOV.";
 
-            var plcs = _devices.ConnectedPlcs();
-            if (plcs.Count == 0) return "Chưa có PLC nào kết nối.";
-            var (plcConfig, plc) = plcs[0];
+            // PLC chính của máy (cùng PLC với ghi độ bù và bắt tay khuôn)
+            if (MachinePlc.Find(_devices) is not { } main) return MachinePlc.MissingText(_devices);
+            var (plcConfig, plc) = main;
 
             AutoSettings settings;
             try
