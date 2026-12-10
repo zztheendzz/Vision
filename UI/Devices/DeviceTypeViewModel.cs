@@ -295,16 +295,11 @@ namespace UI.Devices
         [RelayCommand] private Task OpenAllAsync() => RunAllAsync(Communication.Fixtures.FixtureCommand.OpenAll);
         [RelayCommand] private Task CloseAllAsync() => RunAllAsync(Communication.Fixtures.FixtureCommand.CloseAll);
 
-        // OPEN ALL / CLOSE ALL không có số khuôn: gửi qua khuôn đang chọn (nếu đã nối), không thì khuôn đã nối đầu tiên
-        private Task RunAllAsync(Communication.Fixtures.FixtureCommand command)
+        // OPEN ALL / CLOSE ALL không có số khuôn: FixtureSystem chọn khuôn để gửi (khuôn đang chọn nếu đã nối)
+        private async Task RunAllAsync(Communication.Fixtures.FixtureCommand command)
         {
-            var target = SelectedDevice is { IsConnected: true } ? SelectedDevice : Devices.FirstOrDefault(d => d.IsConnected);
-            if (target == null)
-            {
-                _owner.StatusMessage = "Chưa có khuôn nào kết nối để gửi lệnh";
-                return Task.CompletedTask;
-            }
-            return target.RunFixtureCommandAsync(command);
+            string? error = await _owner.Fixtures.RunAllAsync(command, SelectedDevice?.Id);
+            if (error != null) _owner.StatusMessage = error;
         }
 
         /// <summary>Hiện địa chỉ IPv4 của máy này (khuôn test cần gửi về đúng địa chỉ và "Cổng nhận").</summary>

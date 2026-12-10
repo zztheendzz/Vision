@@ -108,6 +108,35 @@ namespace Communication.Common.Transport
             finally { _lock.Release(); }
         }
 
+        /// <summary>
+        /// Gửi một dòng rồi đọc NHIỀU dòng trả lời (ví dụ ASK: khuôn trả mỗi slot một dòng).
+        /// Chờ dòng đầu tối đa timeoutMs (không có thì ném TimeoutException); sau đó đọc tiếp tới khi im lặng idleMs.
+        /// ct bị hủy giữa chừng thì trả về các dòng đã đọc được.
+        /// </summary>
+        public async Task<List<string>> RequestLinesAsync(string text, int timeoutMs, int idleMs, CancellationToken ct = default)
+        {
+            var lines = new List<string>();
+            await _lock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                DiscardStale();
+                await WriteAsync(text, ct).ConfigureAwait(false);
+
+                while (true)
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(lines.Count == 0 ? timeoutMs : idleMs);
+                    try { lines.Add(await ReadFrameAsync(cts.Token).ConfigureAwait(false)); }
+                    catch (OperationCanceledException)
+                    {
+                        if (ct.IsCancellationRequested || lines.Count > 0) return lines;
+                        throw new TimeoutException($"Không có trả lời từ {Description} trong {timeoutMs} ms.");
+                    }
+                }
+            }
+            finally { _lock.Release(); }
+        }
+
         private NetworkStream RequireStream()
             => _stream ?? throw new InvalidOperationException("Chưa kết nối " + Description);
 

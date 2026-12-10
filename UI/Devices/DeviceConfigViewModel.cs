@@ -47,8 +47,11 @@ namespace UI.Devices
         /// <summary>Giữ các kết nối đang sống; vòng chạy lấy robot/PLC đang nối từ đây.</summary>
         public DeviceManager Manager { get; }
 
+        /// <summary>Toàn bộ khuôn test (logic ở Machine.Fixture): các khuôn, hàng đợi mã, cổng nhận, bắt tay robot.</summary>
+        public FixtureSystem Fixtures { get; }
+
         /// <summary>Mã QR do vision quét ↔ khuôn test: hàng đợi, START, trạng thái lưu file.</summary>
-        public TestJobQueue Jobs { get; }
+        public TestJobQueue Jobs => Fixtures.Jobs;
 
         /// <summary>Có thay đổi chưa lưu không (cửa sổ cấu hình hỏi trước khi đóng).</summary>
         public bool IsDirty { get; private set; }
@@ -144,24 +147,6 @@ namespace UI.Devices
         }
 
         /// <summary>Thêm một dòng vào nhật ký khuôn test (gọi từ luồng nào cũng được).</summary>
-        /// <summary>
-        /// Gửi START:&lt;mã&gt; cho khuôn số <paramref name="fixtureNo"/> (dùng cho hàng đợi mã). Lệnh khuôn hiện chạy trên luồng giao diện:
-        /// gọi từ luồng nền thì chuyển sang luồng giao diện. null = START_OK, ngược lại là lý do lỗi.
-        /// </summary>
-        private Task<string?> SendStartOnUiAsync(int fixtureNo, string code)
-        {
-            async Task<string?> Send()
-            {
-                var fixture = Devices.FirstOrDefault(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d.FixtureNo == fixtureNo);
-                if (fixture == null) return $"không có khuôn số {fixtureNo:00} đang bật";
-                return await fixture.SendStartAsync(code);
-            }
-
-            var dispatcher = System.Windows.Application.Current?.Dispatcher;
-            if (dispatcher == null || dispatcher.CheckAccess()) return Send();
-            return dispatcher.InvokeAsync(Send).Task.Unwrap();
-        }
-
         public void AddFixtureLog(string source, string kind, string text)
         {
             AddCommLog(source, kind, text);                   // cũng hiện ở nhật ký giao tiếp của màn hình chính
@@ -212,13 +197,6 @@ namespace UI.Devices
         /// <summary>Tình trạng cổng nhận, hiện ở tab Khuôn test: đang nghe, hoặc lý do chưa mở.</summary>
         [ObservableProperty] private string _listenerStatus = "Cổng nhận: chưa kiểm tra";
 
-        private readonly FixtureInbound _inbound;
-
-        /// <summary>Mọi khuôn test (bật hay không) đã có FixtureUnit. Gọi trên luồng giao diện.</summary>
-        private IReadOnlyList<FixtureUnit> FixtureUnits()
-            => Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.FixtureUnit != null)
-                      .Select(d => d.FixtureUnit!).ToList();
-
         /// <summary>Chạy một việc trên luồng giao diện (các khuôn đang chạy trên luồng này), không chờ.</summary>
         private static void PostToUi(Action work)
         {
@@ -227,7 +205,26 @@ namespace UI.Devices
             else dispatcher.BeginInvoke(work);
         }
 
-        private void SyncFixtureListener() => _inbound.Sync();
+        /// <summary>Chạy một việc trên luồng giao diện và chờ nó xong (đang ở luồng giao diện thì chạy luôn).</summary>
+        private static Task InvokeOnUi(Func<Task> work)
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) return work();
+            return dispatcher.InvokeAsync(work).Task.Unwrap();
+        }
+
+        private void SyncFixtureListener() => Fixtures.Inbound.Sync();
+
+        /// <summary>RESET mọi khuôn (nút ở màn hình chính): gửi ASK lần lượt tới từng khuôn đang Bật và đang nối.</summary>
+        [RelayCommand]
+        private async Task ResetAllFixturesAsync()
+        {
+            StatusMessage = "RESET tất cả khuôn: đang hỏi...";
+            var (asked, errors) = await Fixtures.ResetAllAsync();
+            StatusMessage = asked == 0 && errors.Count == 0
+                ? "Không có khuôn nào đang Bật để RESET"
+                : $"RESET tất cả: hỏi {asked} khuôn" + (errors.Count > 0 ? $", {errors.Count} lỗi: {string.Join("; ", errors)}" : ", xong");
+        }
 
         /// <summary>Chép toàn bộ nhật ký vào clipboard.</summary>
         [RelayCommand]
@@ -251,11 +248,11 @@ namespace UI.Devices
             _dialogs = dialogs;
             _catalog = store.Load();
             Manager = new DeviceManager(_catalog);
-            Jobs = new TestJobQueue(_catalog, SendStartOnUiAsync, (kind, text) => AddFixtureLog("Mã test", kind, text));
+            // Toàn bộ logic khuôn test (khuôn, hàng đợi mã, cổng nhận, bắt tay) ở Machine.Fixture; khuôn chạy trên luồng giao diện
+            Fixtures = new FixtureSystem(_catalog, Manager, PostToUi, InvokeOnUi, AddFixtureLog);
             _lostReporter = new LostLinkReporter(Manager, AddFixtureLog);
-            _inbound = new FixtureInbound(_catalog, FixtureUnits, PostToUi, (kind, text) => AddFixtureLog("Cổng nhận", kind, text));
-            _inbound.StatusChanged += text => PostToUi(() => ListenerStatus = text);
-            _inbound.LineHandled += (remote, line, _) =>
+            Fixtures.Inbound.StatusChanged += text => PostToUi(() => ListenerStatus = text);
+            Fixtures.Inbound.LineHandled += (remote, line, _) =>
                 Types.FirstOrDefault(t => t.IsFixture)?.NoteInbound(remote, line);   // khuôn lạ tự nối vào: đưa vào bảng quét
             RawTrace.Frame += OnRawFrame;
             RawTrace.Frame += OnCommFrame;
@@ -302,6 +299,7 @@ namespace UI.Devices
         internal void DeleteDevice(DeviceViewModel device)
         {
             device.Dispose();
+            if (device.Config.Type == DeviceType.Fixture) Fixtures.Remove(device.Id);
             _catalog.Remove(device.Config);          // PLC bị xóa: thiết bị dùng nó được bỏ chọn trong catalog
 
             Devices.Remove(device);
@@ -404,7 +402,7 @@ namespace UI.Devices
             _timer.Stop();
             _autoSave?.Stop();
             if (IsDirty) TrySaveQuietly();        // lưu nốt khi đóng
-            _inbound.Dispose();
+            Fixtures.Dispose();
             RawTrace.Frame -= OnRawFrame;
             RawTrace.Frame -= OnCommFrame;
             CommTrace.Entry -= OnCommEntry;

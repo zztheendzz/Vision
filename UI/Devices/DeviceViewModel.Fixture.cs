@@ -19,8 +19,9 @@ using Machine.Fixture;
 namespace UI.Devices
 {
     /// <summary>
-    /// Phần khuôn test của DeviceViewModel: chỉ HIỂN THỊ và chuyển lệnh. Logic (lệnh, START, khóa an toàn, trả lời, báo PLC)
-    /// nằm ở <see cref="Machine.Fixture.FixtureUnit"/>; ở đây giữ tên cũ để giao diện, bắt tay robot và hàng đợi mã gọi như trước.
+    /// Phần khuôn test của DeviceViewModel: chỉ HIỂN THỊ và chuyển lệnh của người bấm.
+    /// Logic (lệnh, START, RESET, khóa an toàn, trả lời, báo PLC, hàng đợi mã) nằm ở Machine.Fixture
+    /// (<see cref="Machine.Fixture.FixtureSystem"/>, <see cref="Machine.Fixture.FixtureUnit"/>).
     /// </summary>
     public partial class DeviceViewModel
     {
@@ -34,13 +35,9 @@ namespace UI.Devices
         private FixtureUnit EnsureFixtureUnit()
         {
             if (_fixture != null) return _fixture;
-            _fixture = new FixtureUnit(Config, _catalog, _owner.Manager,
-                () => _owner.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d._fixture != null)
-                                    .Select(d => d._fixture!).ToList(),
-                no => _owner.Jobs.OpenBlockReason(no));
+            _fixture = _owner.Fixtures.GetOrCreate(Config);       // khóa an toàn, kết quả slot → hàng đợi mã: FixtureSystem nối sẵn
             _fixture.Changed += () => RunOnUi(SyncFromFixture);
             _fixture.Logged += Log;
-            _fixture.SlotResult += (no, state) => _owner.Jobs.OnSlotResult(no, state);
             return _fixture;
         }
 
@@ -81,29 +78,8 @@ namespace UI.Devices
         [ObservableProperty] private string _sensorText = "Chưa kiểm";
         [ObservableProperty] private bool _fixtureBusy;
 
-        /// <summary>Khuôn đang mở (true), đóng (false) hoặc chưa biết (null). Khóa an toàn dựa vào đây.</summary>
-        public bool? IsOpen => _fixture?.IsOpen;
-
-        /// <summary>Lệnh mở khuôn báo lỗi / không trả lời (khóa khuôn kề trên / dưới).</summary>
-        public bool OpenFaulted => _fixture?.OpenFaulted == true;
-
-        /// <summary>Tín hiệu cửa khuôn app đã ghi thành công cho PLC gần nhất.</summary>
-        public DoorSignal Door => _fixture?.Door ?? DoorSignal.Closed;
-
         /// <summary>Số khuôn dùng trong lệnh (SS).</summary>
         public int FixtureNo => Config.GetInt("FixtureNo", 1);
-
-        public int BelowNo => Config.GetInt("BelowNo", 0);
-        public string Side => _fixture?.Side ?? "A";
-        public string OpenMode => _fixture?.OpenMode ?? DeviceSchemas.OpenModeStacked;
-        public bool HasSensor => Config.GetString("HasSensor") != "false";
-
-        /// <summary>Khuôn không cảm biến: robot đã báo đặt hàng vào (bit M740) kể từ lần mở gần nhất.</summary>
-        public bool RobotPlaced
-        {
-            get => _fixture?.RobotPlaced == true;
-            set { if (_fixture != null) _fixture.RobotPlaced = value; }
-        }
 
         private bool _refreshingSlots;
 
@@ -133,8 +109,8 @@ namespace UI.Devices
             SyncFromFixture();
         }
 
-        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, báo PLC "không được vào".</summary>
-        private void MarkFixtureLost() => _fixture?.MarkLost();
+        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, báo PLC "không được vào" (FixtureSystem lo).</summary>
+        private void MarkFixtureLost() => _owner.Fixtures.OnLinkLost(Id);
 
         /// <summary>Điền thanh ghi từng slot từ ô cấu hình (một địa chỉ thì các slot liên tiếp).</summary>
         private void RefreshSlotRegisters()
@@ -200,33 +176,25 @@ namespace UI.Devices
             Message = $"Đã gửi {state.ToString().ToUpperInvariant()} cho {Slots.Count} slot";
         }
 
+        /// <summary>Thẻ kết nối ở màn hình chính hiện nút RESET cho khuôn test.</summary>
+        public bool IsFixture => Config.Type == DeviceType.Fixture;
+
         [RelayCommand] private Task FixtureOpenAsync() => RunFixtureCommandAsync(FixtureCommand.Open);
         [RelayCommand] private Task FixtureCloseAsync() => RunFixtureCommandAsync(FixtureCommand.Close);
         [RelayCommand] private Task FixtureCheckSensorAsync() => RunFixtureCommandAsync(FixtureCommand.CheckSensor);
         [RelayCommand] private Task FixtureStateAsync() => RunFixtureCommandAsync(FixtureCommand.State);
 
-        // ---------- Chuyển sang FixtureUnit (tên giữ như cũ) ----------
+        /// <summary>RESET khuôn (nút ở thẻ kết nối màn hình chính): gửi ASK, khuôn trả trạng thái từng slot.</summary>
+        [RelayCommand]
+        private async Task FixtureResetAsync()
+        {
+            if (_fixture == null) return;
+            string? error = await _owner.Fixtures.ResetAsync(_fixture);
+            _owner.StatusMessage = error == null ? $"{Name}: RESET xong ({_fixture.AskCommand})" : $"{Name}: RESET lỗi – {error}";
+        }
 
-        /// <summary>Gửi một lệnh tới khuôn. automatic = true (chạy tự động): đi qua khóa an toàn.</summary>
-        public Task RunFixtureCommandAsync(FixtureCommand command, bool automatic = false)
-            => _fixture?.RunCommandAsync(command, automatic) ?? Task.CompletedTask;
-
-        /// <summary>Gửi START:&lt;mã&gt; một lần, chờ START_OK. null = OK, ngược lại là lý do lỗi.</summary>
-        public Task<string?> SendStartAsync(string code)
-            => _fixture?.SendStartAsync(code) ?? Task.FromResult<string?>("không phải khuôn test");
-
-        /// <summary>Dòng ở cổng nhận có phải trả lời lệnh của khuôn này không; khớp thì áp dụng.</summary>
-        public bool TryApplyReply(string line) => _fixture?.TryApplyReply(line) == true;
-
-        /// <summary>Dòng kết quả slot (P_01_02...) của khuôn này; khớp thì áp dụng.</summary>
-        public bool ApplyLine(string line) => _fixture?.ApplyLine(line) == true;
-
-        public Task<(bool? HasGoods, string? Error)> CheckGoodsAsync()
-            => _fixture?.CheckGoodsAsync() ?? Task.FromResult<(bool?, string?)>((null, "không phải khuôn test"));
-
-        public string? WhyCannotOpen() => _fixture?.WhyCannotOpen() ?? "không phải khuôn test";
-
-        public Task<string?> PublishDoorAsync(DoorSignal door, string why)
-            => _fixture?.PublishDoorAsync(door, why) ?? Task.FromResult<string?>("không phải khuôn test");
+        /// <summary>Gửi một lệnh tới khuôn (bấm tay: không qua khóa an toàn).</summary>
+        private Task RunFixtureCommandAsync(FixtureCommand command)
+            => _fixture?.RunCommandAsync(command) ?? Task.CompletedTask;
     }
 }

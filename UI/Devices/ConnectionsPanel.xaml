@@ -7,6 +7,9 @@
              xmlns:views="clr-namespace:UI.Devices"
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
     <Grid>
         <Border Background="{StaticResource VsWindowBrush}">
             <DockPanel>
@@ -17,6 +20,10 @@
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Kết nối tất cả" Command="{Binding Devices.ConnectAllCommand}" />
                         <Button Content="Ngắt tất cả" Command="{Binding Devices.DisconnectAllCommand}" />
+                        <Rectangle Width="1" Fill="{StaticResource VsBorderBrush}" Margin="6,2" />
+                        <!-- RESET tất cả khuôn test: gửi ASK lần lượt tới từng khuôn đang Bật và đang nối -->
+                        <Button Content="Reset tất cả khuôn" Command="{Binding Devices.ResetAllFixturesCommand}"
+                                ToolTip="Gửi lệnh ASK tới từng khuôn test đang bật; khuôn trả trạng thái từng slot" />
                         <Rectangle Width="1" Fill="{StaticResource VsBorderBrush}" Margin="6,2" />
                         <Button Content="Cấu hình thiết bị..." Click="OpenConfig_Click" />
                     </StackPanel>
@@ -54,6 +61,11 @@
                                                 Command="{Binding ConnectCommand}" />
                                             <Button Content="Ngắt" Style="{StaticResource OutlineButton}"
                                                 Command="{Binding DisconnectCommand}" />
+                                            <!-- Chỉ khuôn test: RESET = gửi ASK, khuôn trả trạng thái từng slot -->
+                                            <Button Content="Reset" Style="{StaticResource OutlineButton}"
+                                                Command="{Binding FixtureResetCommand}"
+                                                Visibility="{Binding IsFixture, Converter={StaticResource BoolToVis}}"
+                                                ToolTip="Gửi lệnh ASK tới khuôn này; khuôn trả trạng thái từng slot" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

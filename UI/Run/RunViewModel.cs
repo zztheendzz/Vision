@@ -542,27 +542,10 @@ namespace UI.Run
         }
 
         /// <summary>
-        /// Bắt tay robot – khuôn cho lượt tự động này (null nếu chưa nối danh sách thiết bị). Lệnh khuôn chạy trên luồng giao diện
-        /// (cùng luồng với cổng nhận 5002), nên onOwner chuyển việc về Dispatcher. Dừng vì lỗi thì AutoController báo qua Faulted.
+        /// Bắt tay robot – khuôn cho lượt tự động này (null nếu chưa nối danh sách thiết bị); Machine.Fixture.FixtureSystem tạo.
+        /// Dừng vì lỗi thì AutoController báo qua Faulted.
         /// </summary>
-        private FixtureHandshake? CreateFixtureHandshake()
-        {
-            var root = FixtureRoot;
-            if (root == null) return null;
-            return new FixtureHandshake(
-                root.Catalog,
-                root.Manager,
-                () => root.Devices.Where(d => d.Config.Type == DeviceType.Fixture && d.Enabled && d.FixtureUnit != null)
-                                  .Select(d => d.FixtureUnit!).ToList(),
-                root.Jobs,
-                work =>
-                {
-                    var dispatcher = System.Windows.Application.Current?.Dispatcher;
-                    if (dispatcher == null || dispatcher.CheckAccess()) return work();
-                    return dispatcher.InvokeAsync(work).Task.Unwrap();
-                },
-                PostLog);
-        }
+        private FixtureHandshake? CreateFixtureHandshake() => FixtureRoot?.Fixtures.CreateHandshake(PostLog);
 
         /// <summary>Tắt tự động: chờ lượt đang chạy xong (VisionCycle lo), tắt bắt tay khuôn. Gọi trên UI thread.</summary>
         private async Task StopAutoAsync(string message)

@@ -15,12 +15,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Reference Include="halcondotnet">
-			<HintPath>..\halcon-runtime\bin\x64-win64\halcondotnet.dll</HintPath>
-		</Reference>
-		<Reference Include="hdevenginedotnet">
-			<HintPath>..\halcon-runtime\bin\x64-win64\hdevenginedotnet.dll</HintPath>
-		</Reference>
+	  <Reference Include="halcondotnet">
+	    <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\halcondotnet.dll</HintPath>
+	  </Reference>
+	  <Reference Include="hdevenginedotnet">
+	    <HintPath>D:\destop\prjvision\Vision-master\Vision\halcon-runtime\hdevenginedotnet.dll</HintPath>
+	  </Reference>
 	</ItemGroup>
 
 </Project>

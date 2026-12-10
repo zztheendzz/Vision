@@ -232,6 +232,98 @@ namespace Machine.Fixture
             finally { SetBusy(false); }
         }
 
+        // ---------- RESET (ASK) ----------
+
+        private HashSet<int>? _askSeen;                       // slot đã trả lời ASK (null = không đang hỏi)
+        private TaskCompletionSource<bool>? _askDone;         // mọi slot đã trả lời
+
+        /// <summary>Lệnh hỏi trạng thái: ô "Quét khuôn – lệnh gửi" (mặc định ASK).</summary>
+        public string AskCommand
+        {
+            get
+            {
+                string text = _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "Scan.Command").Trim();
+                return text.Length > 0 ? text : "ASK";
+            }
+        }
+
+        /// <summary>
+        /// RESET khuôn: gửi lệnh hỏi (ASK). Khuôn trả mỗi slot một dòng {TT}_{SS}_{NN} (B / P / F / R / I / E), về kết nối lệnh
+        /// hoặc về cổng nhận (TCP Split): dòng nào đến trước cũng được. Mỗi dòng cập nhật slot như một dòng kết quả
+        /// (đang test → coi là đóng; kết quả → báo hàng đợi mã). Không mở / đóng, không ghi PLC kết quả.
+        /// Dòng trả lời đầu chờ tối đa thời gian chờ trả lời chung (mặc định 20 giây). null = đã nhận trả lời, ngược lại là lý do.
+        /// </summary>
+        public async Task<string?> AskAsync()
+        {
+            if (Transport is not { } transport)
+            {
+                SetMessage("Chưa kết nối khuôn này");
+                return "chưa kết nối";
+            }
+            if (Busy) return "khuôn đang chạy lệnh khác";
+
+            string text = AskCommand;
+            int timeoutMs = ReplyTimeoutMs;
+            var tcp = transport as TcpTransport;
+            SetBusy(true);
+            _askSeen = new HashSet<int>();
+            var done = _askDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                Log("GỬI", text + (tcp != null ? RawTrace.Visible(tcp.TxTerminator) : "") + " (RESET)");
+                SetMessage($"RESET: gửi {text}");
+
+                List<string> lines = new();
+                using var stop = new CancellationTokenSource();
+                if (tcp != null)
+                {
+                    // Trả lời trên kết nối lệnh: đọc hết các dòng (im lặng 300 ms là hết).
+                    // Trả lời về cổng nhận: đủ mọi slot thì thôi chờ kết nối lệnh.
+                    var request = tcp.RequestLinesAsync(text, timeoutMs, 300, stop.Token);
+                    if (await Task.WhenAny(request, done.Task) == done.Task) stop.Cancel();
+                    try { lines = await request; }
+                    catch (TimeoutException) { }
+                }
+                else
+                {
+                    await transport.SendAsync(text);
+                    await Task.WhenAny(done.Task, Task.Delay(timeoutMs));
+                }
+
+                foreach (string line in lines)
+                {
+                    Log("NHẬN", line + (tcp != null ? RawTrace.Visible(tcp.RxTerminator) : ""));
+                    if (!ApplyLine(line)) Log("INFO", $"RESET: dòng không khớp mẫu kết quả: {line}");
+                }
+
+                int seen = _askSeen.Count;
+                if (seen == 0)
+                {
+                    string why = $"khuôn không trả lời {text} trong {timeoutMs / 1000} giây";
+                    SetMessage("RESET: " + why);
+                    Log("LỖI", "RESET: " + why);
+                    return why;
+                }
+
+                OpenFaulted = false;                                    // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
+                string states = string.Join(", ", _slots.Select(x => $"{x.Number}:{x.State.ToString().ToUpperInvariant()}"));
+                SetMessage($"RESET: {seen}/{_slots.Count} slot trả lời ({states})");
+                return seen < _slots.Count ? $"chỉ {seen}/{_slots.Count} slot trả lời" : null;
+            }
+            catch (Exception ex)
+            {
+                SetMessage("RESET lỗi: " + ex.Message);
+                Log("LỖI", "RESET: " + ex.Message);
+                return ex.Message;
+            }
+            finally
+            {
+                _askSeen = null;
+                _askDone = null;
+                SetBusy(false);
+            }
+        }
+
         private TaskCompletionSource<string>? _startReply;
 
         private static bool IsStartReply(string line)
@@ -509,6 +601,13 @@ namespace Machine.Fixture
 
             var slot = _slots.FirstOrDefault(x => x.Number == nn);
             if (slot != null) slot.State = state;
+
+            // Đang RESET (ASK): đánh dấu slot đã trả lời; đủ mọi slot thì xong
+            if (_askSeen != null)
+            {
+                _askSeen.Add(nn);
+                if (_askSeen.Count >= _slots.Count) _askDone?.TrySetResult(true);
+            }
 
             // Khuôn không tự mở / đóng: đang test (BUSY) thì chắc chắn đang ĐÓNG
             if (state == SlotState.Busy)
