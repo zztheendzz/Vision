@@ -121,6 +121,45 @@ namespace Machine.Fixture
 
         private void SetBusy(bool busy) { Busy = busy; Notify(); }
 
+        /// <summary>
+        /// Chờ khuôn hết bận (lệnh khác / RESET đang chạy), tối đa thời gian chờ trả lời + 5 giây.
+        /// true = đã rảnh. Dùng cho chạy tự động và RESET: không bỏ lệnh chỉ vì khuôn đang bận một lệnh khác.
+        /// </summary>
+        public async Task<bool> WaitIdleAsync()
+        {
+            var until = DateTime.Now.AddMilliseconds(ReplyTimeoutMs + 5000);
+            while (Busy && DateTime.Now < until) await Task.Delay(100);
+            return !Busy;
+        }
+
+        // ---------- Lỗi chờ xử lý (chạy tự động) ----------
+
+        /// <summary>
+        /// Khuôn bị loại khỏi chạy tự động vì lỗi lúc xử lý M739 / M740 (đóng không được, kiểm hàng sai...). null = bình thường.
+        /// Trong lúc lỗi: app báo PLC 0 (không được vào), không tự mở / đóng / START khuôn này; các khuôn khác chạy bình thường.
+        /// Người xử lý xong bấm RESET khuôn (ASK trả lời được) thì khuôn được dùng lại.
+        /// </summary>
+        public string? AutoFault { get; private set; }
+
+        /// <summary>Đánh dấu khuôn lỗi chờ xử lý (gọi từ bắt tay robot – khuôn).</summary>
+        public void SetAutoFault(string reason)
+        {
+            AutoFault = reason;
+            StateText = "LỖI – chờ xử lý";
+            Message = "Lỗi chờ xử lý: " + reason + ". Xử lý xong bấm Reset.";
+            Log("LỖI", Message);
+            Notify();
+        }
+
+        /// <summary>Bỏ đánh dấu lỗi (sau RESET).</summary>
+        public void ClearAutoFault()
+        {
+            if (AutoFault == null) return;
+            AutoFault = null;
+            Log("INFO", "Hết lỗi chờ xử lý: khuôn được dùng lại trong chạy tự động");
+            Notify();
+        }
+
         private void SetOpen(bool open)
         {
             OpenFaulted = false;
@@ -182,7 +221,15 @@ namespace Machine.Fixture
                 SetMessage("Chưa kết nối khuôn này");
                 return;
             }
-            if (Busy) return;
+            if (Busy)
+            {
+                // Bấm tay: bỏ qua khi đang bận. Chạy tự động: chờ lệnh khác / RESET xong rồi làm tiếp.
+                if (!automatic || !await WaitIdleAsync())
+                {
+                    if (automatic) SetMessage($"Khuôn bận quá lâu, chưa chạy được lệnh {command}");
+                    return;
+                }
+            }
 
             SetBusy(true);
             try
@@ -260,7 +307,12 @@ namespace Machine.Fixture
                 SetMessage("Chưa kết nối khuôn này");
                 return "chưa kết nối";
             }
-            if (Busy) return "khuôn đang chạy lệnh khác";
+            // Chạy tự động vẫn RESET được: chờ lệnh đang chạy (đóng / mở / kiểm hàng) xong rồi mới hỏi
+            if (Busy)
+            {
+                SetMessage("RESET: chờ lệnh đang chạy xong...");
+                if (!await WaitIdleAsync()) return "khuôn bận quá lâu, chưa RESET được";
+            }
 
             string text = AskCommand;
             int timeoutMs = ReplyTimeoutMs;
@@ -306,6 +358,9 @@ namespace Machine.Fixture
                 }
 
                 OpenFaulted = false;                                    // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
+                ClearAutoFault();                                       // người đã xử lý xong: khuôn dùng lại trong chạy tự động
+                // Cập nhật trạng thái hiển thị theo trả lời (slot đang test đã chuyển khuôn sang "Đang đóng" ở ApplyLine)
+                StateText = IsOpen == true ? "Đang mở" : IsOpen == false ? "Đang đóng" : "Chưa rõ";
                 string states = string.Join(", ", _slots.Select(x => $"{x.Number}:{x.State.ToString().ToUpperInvariant()}"));
                 SetMessage($"RESET: {seen}/{_slots.Count} slot trả lời ({states})");
                 return seen < _slots.Count ? $"chỉ {seen}/{_slots.Count} slot trả lời" : null;
@@ -461,8 +516,7 @@ namespace Machine.Fixture
         {
             if (!HasSensor) return (null, "khuôn không có cảm biến");
             if (Transport is not { } transport) return (null, "chưa kết nối khuôn này");
-            for (int i = 0; i < 50 && Busy; i++) await Task.Delay(100);
-            if (Busy) return (null, "khuôn đang bận lệnh khác");
+            if (!await WaitIdleAsync()) return (null, "khuôn đang bận lệnh khác");
 
             foreach (var slot in _slots) slot.HasSample = null;          // xóa kết quả cũ để biết có trả lời mới không
             SetBusy(true);

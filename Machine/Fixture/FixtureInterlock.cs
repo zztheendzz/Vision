@@ -31,6 +31,8 @@ namespace Machine.Fixture
         {
             if (u.IsOpen == true) return $"{u.Name}: khuôn đang mở rồi";
 
+            if (u.AutoFault != null) return $"{u.Name}: đang lỗi chờ xử lý ({u.AutoFault}), bấm Reset sau khi xử lý xong";
+
             if (jobReason != null) return $"{u.Name}: {jobReason}";              // mã chưa có kết quả cuối thì không mở
 
             var busy = u.Slots.FirstOrDefault(x => x.State == SlotState.Busy);
