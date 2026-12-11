@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Windows.Input;
 using UI.Common;
 using Vision.Calibration;
+using Vision.Core;
 using Vision.Geometry;
 using Machine.Calibration;
 using Machine.Cycle;
@@ -47,7 +48,7 @@ namespace UI.Calibration
         private CancellationTokenSource? _cts;
 
         // ---------- Dùng chung ----------
-        [ObservableProperty, NotifyPropertyChangedFor(nameof(ResolvedCalibrationPath))] private string _calibrationPath = "calibration.json";
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(ResolvedCalibrationPath))] private string _calibrationPath = @"calib\fov{FOV}.json";
 
         /// <summary>
         /// Vị trí chụp (FOV) đang hiệu chuẩn / đo thử. Đường dẫn file có {FOV} (vd calib/fov{FOV}.json) được thay bằng số này,
@@ -58,9 +59,17 @@ namespace UI.Calibration
         /// <summary>Các FOV chọn được trong danh sách (1 đến 8, khớp bảng FOV trong bản đồ tín hiệu PLC).</summary>
         public IReadOnlyList<int> FovChoices { get; } = new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
 
-        /// <summary>Đường dẫn file hiệu chuẩn thật sau khi thay {FOV}.</summary>
-        public string ResolvedCalibrationPath
-            => CalibrationPath.Replace("{FOV}", Fov.ToString(), StringComparison.OrdinalIgnoreCase);
+        /// <summary>
+        /// Đường dẫn file hiệu chuẩn thật: thay {FOV}, tương đối thì tính theo thư mục recipe (cạnh file .vgraph),
+        /// giống các node Pixel→Robot / Pick / Place. Recipe chưa lưu: giữ nguyên chữ (lúc lưu / đọc sẽ báo lỗi).
+        /// </summary>
+        public string ResolvedCalibrationPath => ResolveCalibration(forWrite: false);
+
+        private string ResolveCalibration(bool forWrite)
+        {
+            string path = CalibrationPath.Replace("{FOV}", Fov.ToString(), StringComparison.OrdinalIgnoreCase);
+            return RecipeData.TryResolve(path, forWrite, out string full, out _) ? full : path;
+        }
 
         /// <summary>Đo theo FOV đang chọn ở ô FOV: đúng camera, đúng mẫu theo bảng FOV.</summary>
         private Task<Pose2D?> MeasureAtFov(CancellationToken ct) => _run.MeasurePoseAsync(Fov, ct);
@@ -514,7 +523,10 @@ namespace UI.Calibration
             if (string.IsNullOrWhiteSpace(CalibrationPath))
                 throw new InvalidOperationException("Chưa nhập đường dẫn file hiệu chuẩn.");
 
-            string path = ResolvedCalibrationPath;
+            string path = CalibrationPath.Replace("{FOV}", Fov.ToString(), StringComparison.OrdinalIgnoreCase);
+            if (!RecipeData.TryResolve(path, forWrite: true, out path, out string? error))
+                throw new InvalidOperationException(error);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (File.Exists(path))
                 File.Copy(path, path + ".bak", overwrite: true);
             CalibrationStore.Save(data, path);

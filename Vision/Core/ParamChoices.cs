@@ -12,6 +12,12 @@ namespace Vision.Core
     {
         public const string Cameras = "Cameras";
 
+        /// <summary>File mẫu Find Shape: ô chọn file (danh sách file .shm trong thư mục recipe + nút ...).</summary>
+        public const string ModelFiles = "ModelFiles";
+
+        /// <summary>File hiệu chuẩn (Pixel→Robot, Pick, Place): ô chọn file (.json trong thư mục recipe + nút ...).</summary>
+        public const string CalibrationFiles = "CalibrationFiles";
+
         private static readonly Dictionary<string, Func<IReadOnlyList<string>>> Providers = new();
 
         public static void Register(string key, Func<IReadOnlyList<string>> provider)

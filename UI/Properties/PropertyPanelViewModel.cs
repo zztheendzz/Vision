@@ -82,6 +82,10 @@ namespace UI.Properties
             if (definition.Type == typeof(bool))
                 return new BoolParameterViewModel(node, definition);
 
+            // Đường dẫn file mẫu / hiệu chuẩn: ô gõ + danh sách file trong thư mục recipe + nút chọn file
+            if (definition.ChoicesKey is ParamChoices.ModelFiles or ParamChoices.CalibrationFiles)
+                return new FilePathParameterViewModel(node, definition);
+
             if (definition.ChoicesKey != null || definition.Type.IsEnum)
                 return new EnumParameterViewModel(node, definition);
 

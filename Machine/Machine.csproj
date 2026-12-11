@@ -22,5 +22,4 @@
 	    <HintPath>..\halcon-runtime\bin\x64-win64\hdevenginedotnet.dll</HintPath>
 	  </Reference>
 	</ItemGroup>
-
 </Project>

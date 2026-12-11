@@ -46,6 +46,30 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Giao diện cho đường dẫn file (mẫu, hiệu chuẩn): gõ, chọn trong danh sách file của recipe, hoặc bấm ... -->
+        <DataTemplate DataType="{x:Type vm:FilePathParameterViewModel}">
+            <StackPanel Margin="0,4,0,8">
+                <TextBlock Text="{Binding Name}" Foreground="{StaticResource VsMutedBrush}" />
+                <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox IsEditable="True" IsTextSearchEnabled="False" ItemsSource="{Binding Choices}"
+                              Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                              ToolTip="Chọn file có sẵn trong thư mục recipe, hoặc gõ đường dẫn ({FOV} = số FOV)" />
+                    <Button Grid.Column="1" Content="..." MinWidth="28" Margin="4,0,0,0"
+                            Command="{Binding BrowseCommand}" ToolTip="Chọn file" />
+                </Grid>
+                <TextBlock Style="{StaticResource OptionalText}" Foreground="{StaticResource VsMutedBrush}"
+                           TextWrapping="Wrap" Margin="0,2,0,0" Text="{Binding Hint}" />
+                <TextBlock Style="{StaticResource OptionalText}" Foreground="#F48771" Margin="0,2,0,0"
+                           Text="{Binding ErrorMessage}" />
+                <TextBlock Style="{StaticResource OptionalText}" Foreground="{StaticResource VsMutedBrush}"
+                           FontStyle="Italic" Margin="0,2,0,0" Text="{Binding Description}" />
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Giao diện cho tham số bật/tắt -->
         <DataTemplate DataType="{x:Type vm:BoolParameterViewModel}">
             <StackPanel Margin="0,4,0,8">

@@ -7,6 +7,7 @@ using System.IO;
 using System.Text;
 using UI.Common;
 using Vision.Calibration;
+using Vision.Core;
 using Vision.Graph;
 using Vision.Project;
 using Machine.Calibration;
@@ -96,9 +97,71 @@ namespace UI.Main
 
             _isDirty = false;
             UpdateTitle();
+
+            OpenLastRecipe();                       // mở lại recipe dùng lần trước (đồ thị, mẫu, calib, điểm dạy Pick / Place)
         }
 
         // ================= RECIPE (lưu / mở) =================
+
+        /// <summary>File nhớ recipe dùng lần cuối: %AppData%\VisionGraph\last_recipe.txt.</summary>
+        private static string LastRecipeFile => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "last_recipe.txt");
+
+        private static void RememberRecipe(string? path)
+        {
+            if (path == null) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LastRecipeFile)!);
+                File.WriteAllText(LastRecipeFile, Path.GetFullPath(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* không nhớ được: lần sau mở tay */ }
+        }
+
+        /// <summary>
+        /// Mở lại recipe dùng lần trước khi mở app. Đồ thị, tham số (điểm dạy Pick / Place...) nằm trong recipe;
+        /// mẫu và calib nạp theo đường dẫn (thư mục recipe / bảng FOV) ở lần chạy đầu. File thiếu thì báo ngay.
+        /// </summary>
+        private void OpenLastRecipe()
+        {
+            string? path;
+            try { path = File.Exists(LastRecipeFile) ? File.ReadAllText(LastRecipeFile).Trim() : null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { path = null; }
+            if (string.IsNullOrEmpty(path)) return;
+            if (!File.Exists(path))
+            {
+                _dialogs.ShowInfo($"Không thấy recipe dùng lần trước:\n{path}\n\nMở recipe khác bằng File > Mở.");
+                return;
+            }
+            LoadRecipe(path);
+        }
+
+        /// <summary>Mở một file recipe; báo lưu ý khi mở và file mẫu / calib còn thiếu.</summary>
+        private void LoadRecipe(string path)
+        {
+            try
+            {
+                var loaded = GraphSerializer.Load(path);       // đủ hoặc không: lỗi thì graph hiện tại không bị đụng
+                ReplaceGraph(loaded.Graph, path);
+                RememberRecipe(path);
+
+                var notes = loaded.Warnings.ToList();
+                var missing = RecipeFileCheck.FindMissing(Editor.Model, FovTable);
+                if (missing.Count > 0)
+                    notes.Add("Chưa có file mẫu / hiệu chuẩn (học mẫu hoặc hiệu chuẩn lại, hoặc chọn file ở bảng thuộc tính):\n   " +
+                              string.Join("\n   ", missing.Take(20)) + (missing.Count > 20 ? $"\n   ... và {missing.Count - 20} file khác" : ""));
+                if (notes.Count > 0)
+                    _dialogs.ShowInfo($"Đã mở {Path.GetFileName(path)}, có lưu ý:\n - " + string.Join("\n - ", notes));
+            }
+            catch (RecipeException ex)
+            {
+                _dialogs.ShowError("Không mở được recipe:\n" + ex.Message);
+            }
+            catch (IOException ex)
+            {
+                _dialogs.ShowError("Không đọc được file: " + ex.Message);
+            }
+        }
 
         private void MarkDirty()
         {
@@ -146,22 +209,7 @@ namespace UI.Main
 
             string? path = _dialogs.PickOpenFile("Mở recipe", RecipeFilter);
             if (path == null) return;
-
-            try
-            {
-                var loaded = GraphSerializer.Load(path);       // đủ hoặc không: lỗi thì graph hiện tại không bị đụng
-                ReplaceGraph(loaded.Graph, path);
-                if (loaded.Warnings.Count > 0)
-                    _dialogs.ShowInfo("Đã mở, có lưu ý:\n - " + string.Join("\n - ", loaded.Warnings));
-            }
-            catch (RecipeException ex)
-            {
-                _dialogs.ShowError("Không mở được recipe:\n" + ex.Message);
-            }
-            catch (IOException ex)
-            {
-                _dialogs.ShowError("Không đọc được file: " + ex.Message);
-            }
+            LoadRecipe(path);
         }
 
         [RelayCommand]
@@ -184,9 +232,23 @@ namespace UI.Main
             try
             {
                 GraphSerializer.Save(Editor.Model, path, Path.GetFileNameWithoutExtension(path));
+
+                // Lưu sang chỗ mới (Lưu thành...): chép thư mục dữ liệu (mẫu, calib) của recipe cũ theo
+                if (_recipePath != null && !string.Equals(Path.GetFullPath(_recipePath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+                {
+                    string? copyError = RecipeData.CopyData(_recipePath, path);
+                    if (copyError != null)
+                        _dialogs.ShowError($"Đã lưu recipe nhưng chưa chép được thư mục mẫu / calib sang chỗ mới: {copyError}");
+                }
+
                 _recipePath = path;
+                RecipeData.SetRecipe(path);
+                Directory.CreateDirectory(Path.Combine(RecipeData.Root!, RecipeData.ModelsDir));
+                Directory.CreateDirectory(Path.Combine(RecipeData.Root!, RecipeData.CalibDir));
+                RememberRecipe(path);
                 _isDirty = false;
                 UpdateTitle();
+                Properties.ReloadValues();               // ô đường dẫn file: cập nhật thư mục recipe mới
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -205,6 +267,7 @@ namespace UI.Main
             old.Dispose();
 
             _recipePath = path;
+            RecipeData.SetRecipe(path);              // đường dẫn tương đối (mẫu, calib) tính theo thư mục cạnh recipe này
             _isDirty = false;
             UpdateTitle();
         }
@@ -221,7 +284,7 @@ namespace UI.Main
                 var points = CalibrationStore.ReadCsv(csv);
                 var data = CalibrationStore.Create(points);
 
-                string? target = _dialogs.PickSaveFile("Lưu file hiệu chuẩn", "JSON|*.json", "calibration.json");
+                string? target = _dialogs.PickSaveFile("Lưu file hiệu chuẩn (nên lưu vào thư mục calib của recipe)", "JSON|*.json", "fov1.json");
                 if (target == null) return;
                 CalibrationStore.Save(data, target);
 

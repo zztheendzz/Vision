@@ -25,29 +25,37 @@ namespace Vision.Core
         public string? ModelPathOverride { get; }
         public string? CalibrationPathOverride { get; }
 
-        /// <summary>Đường dẫn file mẫu: của bảng FOV nếu có, không thì từ node; rồi thay {FOV}.</summary>
-        public bool TryResolveModelPath(string template, out string path, out string? error)
-            => TryResolvePath(string.IsNullOrWhiteSpace(ModelPathOverride) ? template : ModelPathOverride!, out path, out error);
+        /// <summary>
+        /// Đường dẫn file mẫu: của bảng FOV nếu có, không thì từ node; rồi thay {FOV}; tương đối thì tính theo thư mục recipe
+        /// (RecipeData). forWrite = true khi học mẫu: luôn ghi vào thư mục recipe.
+        /// </summary>
+        public bool TryResolveModelPath(string template, out string path, out string? error, bool forWrite = false)
+            => TryResolvePath(string.IsNullOrWhiteSpace(ModelPathOverride) ? template : ModelPathOverride!, out path, out error, forWrite);
 
         /// <summary>Đường dẫn file hiệu chuẩn: của bảng FOV nếu có, không thì từ node; rồi thay {FOV}.</summary>
         public bool TryResolveCalibrationPath(string template, out string path, out string? error)
             => TryResolvePath(string.IsNullOrWhiteSpace(CalibrationPathOverride) ? template : CalibrationPathOverride!, out path, out error);
 
-        /// <summary>Thay {FOV} trong đường dẫn bằng số FOV của lượt. Không có {FOV} thì giữ nguyên. Có {FOV} mà chưa chọn FOV thì báo lỗi.</summary>
-        public bool TryResolvePath(string template, out string path, out string? error)
+        /// <summary>
+        /// Thay {FOV} trong đường dẫn bằng số FOV của lượt (có {FOV} mà chưa chọn FOV thì báo lỗi), rồi đổi thành đường dẫn đầy đủ:
+        /// tuyệt đối giữ nguyên, tương đối tính theo thư mục dữ liệu của recipe đang mở (RecipeData).
+        /// </summary>
+        public bool TryResolvePath(string template, out string path, out string? error, bool forWrite = false)
         {
             path = template;
             error = null;
             const string key = "{FOV}";
-            if (template.IndexOf(key, StringComparison.OrdinalIgnoreCase) < 0) return true;
-            if (Fov < 0)
+            if (template.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                error = $"Đường dẫn '{template}' có {key} nhưng lượt chạy này chưa có số FOV. " +
-                        "Chạy tay: nhập ô FOV trên thanh công cụ. Chạy tự động: kiểm tra 'Thanh ghi FOV' trong cài đặt PLC.";
-                return false;
+                if (Fov < 0)
+                {
+                    error = $"Đường dẫn '{template}' có {key} nhưng lượt chạy này chưa có số FOV. " +
+                            "Chạy tay: nhập ô FOV trên thanh công cụ. Chạy tự động: kiểm tra 'Thanh ghi FOV' trong cài đặt PLC.";
+                    return false;
+                }
+                path = template.Replace(key, Fov.ToString(), StringComparison.OrdinalIgnoreCase);
             }
-            path = template.Replace(key, Fov.ToString(), StringComparison.OrdinalIgnoreCase);
-            return true;
+            return RecipeData.TryResolve(path, forWrite, out path, out error);
         }
 
         public ToolContext(

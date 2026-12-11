@@ -67,7 +67,8 @@ namespace Vision.Tools.Locate
 
         public override IReadOnlyList<ParamDef> Parameters { get; } = new[]
         {
-            new ParamDef("CalibrationPath", typeof(string), "calibration.json", Description: "File hiệu chuẩn camera - robot"),
+            new ParamDef("CalibrationPath", typeof(string), @"calib\fov{FOV}.json", ChoicesKey: ParamChoices.CalibrationFiles,
+                         Description: "File hiệu chuẩn camera - robot. Đường dẫn tương đối tính theo thư mục recipe (cạnh file .vgraph); {FOV} = số FOV"),
             new ParamDef("Convention", typeof(OffsetConvention), OffsetConvention.AboutRobotOrigin, Description: "Cách robot áp độ bù. Additive = PLC/robot cộng thẳng vào điểm dạy (phải nhập TaughtX/Y/Rz)"),
             new ParamDef("InvertRz", typeof(bool), false, Description: "Đảo dấu góc theo TRỤC Rz của robot (chỉ ảnh hưởng quy ước Additive và PickRz; quy ước About... giữ góc hình học). Bật khi calib báo \"Dấu góc có vẻ NGƯỢC\""),
             new ParamDef("MaxShiftMm",  typeof(double), 100.0, Min: 0, Description: "Vật lệch quá số mm này so với mẫu thì từ chối"),

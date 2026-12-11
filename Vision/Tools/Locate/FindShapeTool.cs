@@ -70,7 +70,8 @@ namespace Vision.Tools.Locate
         public override IReadOnlyList<ParamDef> Parameters { get; } = RoiRegionFactory.ParamDefs()
             .Concat(new[]
             {
-                new ParamDef("ModelPath",   typeof(string), "model.shm", Description: "File mẫu (ghi khi Học mẫu, đọc khi tìm). Nhiều vị trí chụp: dùng {FOV}, vd models/fov{FOV}.shm; FOV 1 dùng fov1.shm, FOV 2 dùng fov2.shm..."),
+                new ParamDef("ModelPath",   typeof(string), @"models\fov{FOV}.shm", ChoicesKey: ParamChoices.ModelFiles,
+                             Description: "File mẫu (ghi khi Học mẫu, đọc khi tìm). Đường dẫn tương đối tính theo thư mục recipe (cạnh file .vgraph). {FOV} = số FOV: FOV 1 dùng models\\fov1.shm, FOV 2 dùng models\\fov2.shm..."),
                 new ParamDef("MinScore",    typeof(double), 0.7, Min: 0.05, Max: 1.0, Description: "Điểm khớp tối thiểu để coi là thấy vật"),
                 new ParamDef("AngleStart",  typeof(double), -180.0, Min: -360, Max: 360, Description: "Góc xoay nhỏ nhất cần tìm (độ)"),
                 new ParamDef("AngleExtent", typeof(double), 360.0,  Min: 1, Max: 360, Description: "Bề rộng khoảng góc cần tìm (độ)"),
@@ -117,7 +118,8 @@ namespace Vision.Tools.Locate
             string template = input.Get<string>("ModelPath");
             if (string.IsNullOrWhiteSpace(template))
                 return VisionToolResult.ConfigError("Chưa đặt ModelPath");
-            if (!context.TryResolveModelPath(template, out string path, out string? pathError))
+            // Học mẫu: luôn ghi vào thư mục recipe; tìm: đọc từ thư mục recipe (hoặc chỗ cũ nếu mẫu cũ còn ở đó)
+            if (!context.TryResolveModelPath(template, out string path, out string? pathError, forWrite: context.Mode == RunMode.Teach))
                 return VisionToolResult.ConfigError(pathError!);
 
             var image = input.Get<HImage>("Image");                   // chỉ mượn

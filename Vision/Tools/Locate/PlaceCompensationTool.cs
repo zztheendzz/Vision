@@ -74,7 +74,8 @@ namespace Vision.Tools.Locate
 
         public override IReadOnlyList<ParamDef> Parameters { get; } = new[]
         {
-            new ParamDef("CalibrationPath", typeof(string), "calibration.json", Description: "File hiệu chuẩn camera - robot"),
+            new ParamDef("CalibrationPath", typeof(string), @"calib\fov{FOV}.json", ChoicesKey: ParamChoices.CalibrationFiles,
+                         Description: "File hiệu chuẩn camera - robot. Đường dẫn tương đối tính theo thư mục recipe (cạnh file .vgraph); {FOV} = số FOV"),
             new ParamDef("PhotoX",  typeof(double), 0.0, Description: "X của TCP tại trạm chụp (mm)"),
             new ParamDef("PhotoY",  typeof(double), 0.0, Description: "Y của TCP tại trạm chụp (mm)"),
             new ParamDef("PhotoRz", typeof(double), 0.0, Description: "Rz của TCP tại trạm chụp (độ)"),
