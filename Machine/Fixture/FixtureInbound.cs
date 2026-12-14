@@ -85,7 +85,9 @@ namespace Machine.Fixture
 
             try
             {
-                var listener = new FixtureListener(port, Escapes.ToBytes(term));
+                // Trả lời CLOSE (CLOSE_01_OK / CLOSE_01_ERROR) kết thúc \r, \n hay \r\n đều nhận; dòng khác theo ký tự kết thúc đã đặt
+                var protocol = new FixtureProtocol(k => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, k));
+                var listener = new FixtureListener(port, Escapes.ToBytes(term), line => protocol.IsReplyOf(FixtureCommand.Close, line));
                 listener.LineReceived += OnLine;
                 listener.Info += text => _log("INFO", text);
                 listener.Start();

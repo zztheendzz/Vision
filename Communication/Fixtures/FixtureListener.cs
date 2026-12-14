@@ -17,10 +17,17 @@ namespace Communication.Fixtures
         private readonly CancellationTokenSource _cts = new();
         private TcpListener? _listener;
 
-        public FixtureListener(int port, byte[] rxTerminator)
+        private readonly Func<string, bool>? _anyLineEnd;
+
+        /// <param name="anyLineEnd">
+        /// Dòng nào được kết thúc bằng \r, \n hay \r\n tùy ý (không theo ký tự kết thúc đã đặt), ví dụ trả lời lệnh CLOSE.
+        /// null = mọi dòng theo đúng ký tự kết thúc đã đặt.
+        /// </param>
+        public FixtureListener(int port, byte[] rxTerminator, Func<string, bool>? anyLineEnd = null)
         {
             Port = port;
             _terminator = rxTerminator;
+            _anyLineEnd = anyLineEnd;
         }
 
         public int Port { get; }
@@ -94,9 +101,31 @@ namespace Communication.Fixtures
             while (true)
             {
                 int idx = IndexOf(buffer, _terminator);
+
+                // Dòng đặc biệt (trả lời CLOSE): \r hoặc \n đầu tiên là hết dòng, nếu nó đến trước ký tự kết thúc đã đặt
+                if (_anyLineEnd != null)
+                {
+                    int start = 0;
+                    while (start < buffer.Count && (buffer[start] == (byte)'\r' || buffer[start] == (byte)'\n')) start++;
+                    int end = buffer.FindIndex(start, b => b == (byte)'\r' || b == (byte)'\n');
+                    if (end > start && (idx < 0 || end <= idx))
+                    {
+                        string candidate = Encoding.ASCII.GetString(buffer.GetRange(start, end - start).ToArray()).Trim();
+                        if (_anyLineEnd(candidate))
+                        {
+                            int skip = end + 1;
+                            if (buffer[end] == (byte)'\r' && skip < buffer.Count && buffer[skip] == (byte)'\n') skip++;
+                            lines.Add(candidate);
+                            buffer.RemoveRange(0, skip);
+                            continue;
+                        }
+                    }
+                }
+
                 if (idx < 0) break;
-                lines.Add(Encoding.ASCII.GetString(buffer.GetRange(0, idx).ToArray()).Trim());
+                string line = Encoding.ASCII.GetString(buffer.GetRange(0, idx).ToArray()).Trim();
                 buffer.RemoveRange(0, idx + _terminator.Length);
+                if (line.Length > 0) lines.Add(line);           // bỏ dòng rỗng (\n thừa của dòng CLOSE trước)
             }
             return lines;
         }

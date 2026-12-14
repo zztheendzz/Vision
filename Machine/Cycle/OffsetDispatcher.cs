@@ -42,7 +42,7 @@ namespace Machine.Cycle
             _devices = devices;
             _plcMap = plcMap;
         }
-
+        //gửi tới kết quả ???
         public async Task<DispatchResult> DispatchAsync(
             VisionGraph graph, GraphRunResult run, RunMode mode, CancellationToken ct = default)
         {

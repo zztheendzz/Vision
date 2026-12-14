@@ -64,6 +64,15 @@ namespace Communication.Fixtures
             return new FixtureReply(false, false, "");
         }
 
+        /// <summary>Dòng có phải trả lời (mẫu 1 hoặc mẫu 2) của lệnh này không, với bất kỳ số khuôn nào.</summary>
+        public bool IsReplyOf(FixtureCommand command, string reply)
+        {
+            string line = (reply ?? "").Trim();
+            return line.Length > 0
+                && (TryMatch(_get($"Cmd.{KeyOf(command)}.Ok"), line, out _, out _, out _)
+                    || TryMatch(_get($"Cmd.{KeyOf(command)}.Err"), line, out _, out _, out _));
+        }
+
         /// <summary>
         /// Đọc trả lời CHECKSENSOR. Sau mẫu YES_{SS} / NO_{SS} có thể gắn trạng thái từng slot, mỗi slot 0 hoặc 1,
         /// ví dụ YES_1_1 (khuôn 1, slot 1 có bản), YES_1_1_0_1_1 hoặc YES_1_1011 (khuôn 1, 4 slot). Khuôn chỉ có một slot thì bỏ phần sau được (YES_1).

@@ -359,7 +359,6 @@ namespace Machine.Fixture
                 if (isOpen || await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra"))
                     await PublishAsync(d, DoorSignal.Results, "đã test xong, robot gắp ra");
             }
-
             int done = 0;
             foreach (var d in openUnpublished)
             {

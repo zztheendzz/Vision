@@ -453,7 +453,10 @@ namespace Machine.Fixture
             var fromListener = _replyFromListener = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                var request = transport.RequestAsync(text, timeoutMs);
+                // CLOSE: khuôn trả CLOSE_xx_OK / _ERROR lúc kết thúc \r, lúc \n, lúc \r\n → nhận cả ba
+                var request = command == FixtureCommand.Close && tcp != null
+                    ? tcp.RequestAnyLineEndAsync(text, timeoutMs)
+                    : transport.RequestAsync(text, timeoutMs);
                 if (await Task.WhenAny(request, fromListener.Task) == fromListener.Task)
                 {
                     _ = request.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // yêu cầu bỏ dở, nuốt lỗi quá hạn

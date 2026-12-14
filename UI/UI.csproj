@@ -10,6 +10,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Services\**" />
+    <EmbeddedResource Remove="Services\**" />
+    <None Remove="Services\**" />
+    <Page Remove="Services\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Nodify" Version="7.3.0" />
   </ItemGroup>
@@ -29,7 +36,6 @@
     <Folder Include="History\" />
     <Folder Include="Roi\" />
     <Folder Include="Run\" />
-    <Folder Include="Services\" />
     <Folder Include="TestJobs\" />
     <Folder Include="Toolbox\" />
   </ItemGroup>

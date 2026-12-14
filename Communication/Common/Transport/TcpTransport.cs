@@ -89,7 +89,17 @@ namespace Communication.Common.Transport
             finally { _lock.Release(); }
         }
 
-        public async Task<string> RequestAsync(string text, int timeoutMs, CancellationToken ct = default)
+        public Task<string> RequestAsync(string text, int timeoutMs, CancellationToken ct = default)
+            => RequestCoreAsync(text, timeoutMs, anyLineEnd: false, ct);
+
+        /// <summary>
+        /// Như RequestAsync nhưng dòng trả lời kết thúc bằng \r, \n hay \r\n đều được (không theo ký tự kết thúc nhận đã đặt).
+        /// Dùng cho thiết bị gửi ký tự kết thúc không đều (vd khuôn test trả CLOSE_01_OK lúc \r, lúc \n, lúc \r\n).
+        /// </summary>
+        public Task<string> RequestAnyLineEndAsync(string text, int timeoutMs, CancellationToken ct = default)
+            => RequestCoreAsync(text, timeoutMs, anyLineEnd: true, ct);
+
+        private async Task<string> RequestCoreAsync(string text, int timeoutMs, bool anyLineEnd, CancellationToken ct)
         {
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -99,7 +109,7 @@ namespace Communication.Common.Transport
 
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(timeoutMs);
-                try { return await ReadFrameAsync(cts.Token).ConfigureAwait(false); }
+                try { return await ReadFrameAsync(cts.Token, anyLineEnd).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     throw new TimeoutException($"Không có trả lời từ {Description} trong {timeoutMs} ms.");
@@ -165,14 +175,28 @@ namespace Communication.Common.Transport
             }
         }
 
-        private async Task<string> ReadFrameAsync(CancellationToken ct)
+        private async Task<string> ReadFrameAsync(CancellationToken ct, bool anyLineEnd = false)
         {
             var stream = RequireStream();
             var term = _opt.RxTerminator;
             var chunk = new byte[512];
             while (true)
             {
-                int idx = term.Length == 0 ? (_buffer.Count > 0 ? _buffer.Count : -1) : IndexOf(term);
+                if (anyLineEnd)
+                {
+                    // Bỏ \r / \n đứng đầu (đuôi của dòng trước, hoặc \n sau \r), rồi cắt ở \r hoặc \n đầu tiên
+                    while (_buffer.Count > 0 && (_buffer[0] == (byte)'\r' || _buffer[0] == (byte)'\n')) _buffer.RemoveAt(0);
+                    int end = _buffer.FindIndex(b => b == (byte)'\r' || b == (byte)'\n');
+                    if (end > 0)
+                    {
+                        string line = _opt.Encoding.GetString(_buffer.GetRange(0, end).ToArray());
+                        int skip = end + 1;
+                        if (_buffer[end] == (byte)'\r' && skip < _buffer.Count && _buffer[skip] == (byte)'\n') skip++;   // \r\n
+                        _buffer.RemoveRange(0, skip);
+                        return line;
+                    }
+                }
+                int idx = anyLineEnd ? -1 : term.Length == 0 ? (_buffer.Count > 0 ? _buffer.Count : -1) : IndexOf(term);
                 if (idx >= 0)
                 {
                     string s = _opt.Encoding.GetString(_buffer.GetRange(0, idx).ToArray());
