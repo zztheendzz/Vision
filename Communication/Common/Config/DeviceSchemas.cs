@@ -246,7 +246,6 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
 
 
                     Choice("RzAxis", "Trục xoay Rz của điểm", "C", new[] { "A", "B", "C" }, "Độ bù"),
-                    Int("PointCount", "Số điểm quét (P1..Pn)", 20, 1, 200, "Độ bù", "Khi đọc danh sách, thử lần lượt P1 đến Pn"),
                     WhenMitsubishi(Txt("RejectCommand", "Lệnh báo NG", "", "Độ bù",
                         "Để trống = chưa cấu hình, chương trình sẽ báo lỗi khi cần báo NG")),
                     Num("MaxOffsetMm", "Giới hạn gửi lệch (mm)", "50", 0.1, 1000, "An toàn"),

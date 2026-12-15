@@ -243,6 +243,34 @@ namespace UI.Run
                 : RunCoreAsync(RunMode.Teach, previewOnly: true);
 
         /// <summary>
+        /// Xem mẫu lại ngay sau mỗi nét tẩy / hoàn tác / làm lại: dùng LẠI ảnh của lần chụp trước (không chụp ảnh mới),
+        /// giữ ảnh đang hiển thị tới khi có kết quả mới (không nháy trống), không hiện hộp thoại (lỗi chỉ ghi log).
+        /// Chưa có ảnh chụp nào thì chụp như nút Xem mẫu.
+        /// </summary>
+        public Task RefreshPreviewAsync()
+        {
+            if (!CanRun()) return Task.CompletedTask;
+            if (!UsesCamera())
+                return RunCoreAsync(RunMode.Teach, interactive: false, previewOnly: true, keepDisplay: true);
+            if (_lastImages == null || _lastImages.Count == 0)
+                return RunCoreAsync(RunMode.Teach, GrabFromCamerasAsync, interactive: false, previewOnly: true, keepDisplay: true);
+            return RunCoreAsync(RunMode.Teach, ReuseLastImagesAsync, interactive: false, previewOnly: true,
+                                keepDisplay: true, reuseImages: true);
+        }
+
+        /// <summary>Bản sao ảnh của lần chụp trước (ảnh đầu vào của lượt chạy tay / xem mẫu gần nhất).</summary>
+        private Dictionary<string, HImage>? _lastImages;
+
+        private Task<Dictionary<string, HImage>> ReuseLastImagesAsync(CancellationToken ct)
+            => Task.FromResult(_lastImages!.ToDictionary(p => p.Key, p => p.Value.CopyImage()));
+
+        private void RememberImages(Dictionary<string, HImage> sources)
+        {
+            if (_lastImages != null) foreach (var image in _lastImages.Values) image.Dispose();
+            _lastImages = sources.ToDictionary(p => p.Key, p => p.Value.CopyImage());
+        }
+
+        /// <summary>
         /// Chụp ảnh từ các camera đang kết nối rồi chạy đồ thị (node "Camera Image" nhận ảnh); xong thì lưu kết quả.
         /// </summary>
         [RelayCommand(CanExecute = nameof(CanRun))]
@@ -291,7 +319,9 @@ namespace UI.Run
             bool interactive = true,
             int? fov = null,
             bool previewOnly = false,
-            Guid? targetNode = null)
+            Guid? targetNode = null,
+            bool keepDisplay = false,
+            bool reuseImages = false)
         {
             var graph = _editor.Model;
             if (graph.Nodes.Count == 0)
@@ -305,7 +335,9 @@ namespace UI.Run
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
 
-            ClearDisplay();                         // bỏ ảnh đang hiển thị rồi mới giải phóng kết quả cũ
+            // keepDisplay (xem mẫu lại sau nét tẩy): giữ ảnh đang hiển thị, có kết quả mới mới thay và giải phóng cái cũ
+            var previousRun = keepDisplay ? _lastRun : null;
+            if (!keepDisplay) ClearDisplay();       // bỏ ảnh đang hiển thị rồi mới giải phóng kết quả cũ
             Results.Clear();
             _editor.ResetRunState();
             StatusText = "Đang chạy...";
@@ -335,7 +367,7 @@ namespace UI.Run
             foreach (var w in plan.Warnings) AppendLog(w);
 
             // Chạy tay: chỉ chụp camera mà bảng FOV gán cho FOV này
-            if (plan.OnlyCamera != null && imageSource != null)
+            if (plan.OnlyCamera != null && imageSource != null && !reuseImages)
             {
                 string only = plan.OnlyCamera;
                 imageSource = c => GrabCamerasAsync(c, only);
@@ -360,6 +392,7 @@ namespace UI.Run
                 {
                     StatusText = "Đang chụp ảnh từ camera...";
                     sources = await imageSource(ct);
+                    if (!reuseImages) RememberImages(sources);     // giữ bản sao để xem mẫu lại sau nét tẩy
                     StatusText = "Đang chạy...";
                 }
 
@@ -377,6 +410,7 @@ namespace UI.Run
 
                 // Hiện ảnh NGAY, trước khi ghi PLC và lưu đĩa
                 UpdateViewers();
+                if (previousRun != null && previousRun != run) previousRun.Dispose();    // khung xem đã sang kết quả mới
                 if (previewOnly && bad == 0) SetPreviewActive(true);
 
                 // 2. Kết luận, lịch sử QR, ghi độ bù, lưu ảnh (Machine.Run.GraphRunner)
@@ -704,6 +738,8 @@ namespace UI.Run
             _autoCtl.Stop(TimeSpan.FromSeconds(3));
             _cts?.Cancel();
             ClearDisplay();
+            if (_lastImages != null) foreach (var image in _lastImages.Values) image.Dispose();
+            _lastImages = null;
         }
     }
 }

@@ -90,6 +90,14 @@ namespace UI.Main
             // Sửa tham số, thêm/xóa node, nối dây... đều đánh dấu "chưa lưu"
             Editor.RunToNodeRequested += async (_, node) => await Run.RunToNodeAsync(node);
             Run.PreviewActiveChanged += (_, _) => Roi.PreviewActive = Run.PreviewActive;
+
+            // Tẩy trên "Xem mẫu" kiểu Paint: mỗi nét tẩy / hoàn tác / làm lại → xem mẫu lại ngay trên cùng ảnh;
+            // nét tẩy lúc đang xem mẫu lại thì giữ lại, chạy xong áp tiếp (rồi lại xem mẫu lại)
+            Roi.SketchChanged += (_, _) => { if (Roi.PreviewActive) _ = Run.RefreshPreviewAsync(); };
+            Run.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(RunViewModel.IsRunning) && !Run.IsRunning) Roi.FlushPendingSketch();
+            };
             Properties.ParameterEdited += (_, _) => MarkDirty();
             Properties.DescriptionEdited += (_, _) => MarkDirty();
             Editor.Nodes.CollectionChanged += (_, _) => MarkDirty();

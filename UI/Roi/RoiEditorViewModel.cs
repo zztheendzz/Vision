@@ -67,7 +67,13 @@ namespace UI.Roi
             _editor = editor;
             _properties = properties;
 
-            _editor.SelectedNodeChanged += (_, _) => Reload();
+            _editor.SelectedNodeChanged += (_, _) =>
+            {
+                _sketchUndo.Clear();                 // lịch sử tẩy thuộc về từng node
+                _sketchRedo.Clear();
+                _pendingSketch.Clear();
+                Reload();
+            };
             _properties.ParameterEdited += (_, _) => Reload();
         }
 
@@ -97,36 +103,93 @@ namespace UI.Roi
         private const string EraseParam = "EraseAreas";
         private const string SketchParam = "SketchErase";
 
-        /// <summary>Thêm một vùng xóa vẽ tay (SketchErase) vào node đang chọn.</summary>
+        // ================= TẨY TRÊN "XEM MẪU" (SketchErase), kiểu Paint =================
+
+        private readonly Stack<string> _sketchUndo = new();        // nội dung SketchErase trước mỗi thay đổi
+        private readonly Stack<string> _sketchRedo = new();
+        private readonly List<ShapeEraseAreas.Area> _pendingSketch = new();   // nét tẩy lúc đồ thị đang chạy (xem mẫu lại): áp sau
+
+        /// <summary>Nét tẩy vừa đổi (thêm / hoàn tác / làm lại / bỏ hết): MainViewModel cho xem mẫu lại ngay.</summary>
+        public event EventHandler? SketchChanged;
+
+        /// <summary>
+        /// Thêm một hoặc nhiều nét tẩy (SketchErase) vào node đang chọn. Đồ thị đang chạy (đang xem mẫu lại sau nét trước)
+        /// thì giữ nét lại, chạy xong mới áp (FlushPendingSketch), để không mất nét khi tẩy nhanh.
+        /// </summary>
         [RelayCommand]
         private void AddSketchArea(string? area)
         {
             var node = _editor.SelectedNode?.Model;
-            if (node == null || _editor.IsLocked || SketchAreas == null) return;
+            if (node == null || SketchAreas == null) return;
 
             var parsed = ShapeEraseAreas.Parse(area, out _);
-            if (parsed == null || parsed.Count != 1) return;
-            SetSketch(node, ShapeEraseAreas.Append(SketchAreas, parsed[0]));
+            if (parsed == null || parsed.Count == 0) return;
+
+            if (_editor.IsLocked) { _pendingSketch.AddRange(parsed); return; }
+
+            string text = SketchAreas;
+            foreach (var a in parsed) text = ShapeEraseAreas.Append(text, a);
+            ChangeSketch(node, text);
         }
 
-        /// <summary>Hoàn tác nét tẩy vừa thêm (bỏ vùng cuối cùng trong SketchErase).</summary>
+        /// <summary>Đồ thị vừa chạy xong: áp các nét tẩy đã giữ lại (gộp thành một bước hoàn tác).</summary>
+        public void FlushPendingSketch()
+        {
+            if (_pendingSketch.Count == 0 || _editor.IsLocked) return;
+            var node = _editor.SelectedNode?.Model;
+            if (node == null || SketchAreas == null) { _pendingSketch.Clear(); return; }
+
+            string text = SketchAreas;
+            foreach (var a in _pendingSketch) text = ShapeEraseAreas.Append(text, a);
+            _pendingSketch.Clear();
+            ChangeSketch(node, text);
+        }
+
+        /// <summary>Hoàn tác bước tẩy vừa làm (Ctrl+Z). Không còn lịch sử (vd sau khi mở lại app) thì bỏ nét cuối cùng.</summary>
         [RelayCommand]
         private void UndoSketchArea()
         {
             var node = _editor.SelectedNode?.Model;
             if (node == null || _editor.IsLocked || SketchAreas == null) return;
+
+            if (_sketchUndo.Count > 0)
+            {
+                _sketchRedo.Push(SketchAreas);
+                SetSketch(node, _sketchUndo.Pop());
+                return;
+            }
             var list = ShapeEraseAreas.Parse(SketchAreas, out _);
             if (list == null || list.Count == 0) return;
+            _sketchRedo.Push(SketchAreas);
             list.RemoveAt(list.Count - 1);
             SetSketch(node, ShapeEraseAreas.Format(list));
         }
 
+        /// <summary>Làm lại bước vừa hoàn tác (Ctrl+Y).</summary>
+        [RelayCommand]
+        private void RedoSketchArea()
+        {
+            var node = _editor.SelectedNode?.Model;
+            if (node == null || _editor.IsLocked || SketchAreas == null || _sketchRedo.Count == 0) return;
+            _sketchUndo.Push(SketchAreas);
+            SetSketch(node, _sketchRedo.Pop());
+        }
+
+        /// <summary>Bỏ hết nét tẩy (hoàn tác được).</summary>
         [RelayCommand]
         private void ClearSketchAreas()
         {
             var node = _editor.SelectedNode?.Model;
-            if (node == null || _editor.IsLocked || SketchAreas == null) return;
-            SetSketch(node, "");
+            if (node == null || _editor.IsLocked || string.IsNullOrEmpty(SketchAreas)) return;
+            ChangeSketch(node, "");
+        }
+
+        /// <summary>Thay đổi mới (không phải hoàn tác / làm lại): ghi lịch sử, xóa nhánh làm lại.</summary>
+        private void ChangeSketch(Vision.Graph.VisionNode node, string text)
+        {
+            if (SketchAreas != null) _sketchUndo.Push(SketchAreas);
+            _sketchRedo.Clear();
+            SetSketch(node, text);
         }
 
         private void SetSketch(Vision.Graph.VisionNode node, string text)
@@ -137,6 +200,7 @@ namespace UI.Roi
                 SketchAreas = text;
                 _properties.ReloadValues();
                 _properties.NotifyEdited();
+                SketchChanged?.Invoke(this, EventArgs.Empty);
             }
             catch (ArgumentException) { }
         }

@@ -62,8 +62,8 @@ namespace Communication.Robot
 
         /// <summary>Báo sản phẩm không đo được (NG) cho robot.</summary>
 
-        /// <summary>Đọc danh sách tên điểm đang có trong robot (P1, P2...).</summary>
-        Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default);
+        /// <summary>Đọc tất cả điểm của chương trình chứa điểm: tên, loại (P/J) và giá trị.</summary>
+        Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default);
 
         /// <summary>Đọc giá trị một điểm.</summary>
         Task<RobotPointReply> ReadPointAsync(string name, CancellationToken ct = default);

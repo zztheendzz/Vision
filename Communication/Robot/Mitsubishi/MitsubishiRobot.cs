@@ -5,6 +5,10 @@ using Communication.Common.Transport;
 using Melfa.Robot;   // Melfa.Robot 0.1.22.6 (CHƯA kiểm chứng namespace / tên lớp: chỉnh trong phần "GỌI THƯ VIỆN" bên dưới)
 using System.Globalization;
 using System.IO;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Communication.Robot.Mitsubishi
 {
@@ -19,7 +23,7 @@ namespace Communication.Robot.Mitsubishi
         public sealed record Settings(
             string Ip, int Port, int RobotNo, string ClientName, bool EnableOnConnect,
             string RejectTemplate, double MaxOffsetMm, double MaxOffsetDeg,
-            RobotPointSettings Points, int PointCount = 20, string PointProgram = "", bool TakeControlOnConnect = false,
+            RobotPointSettings Points, string PointProgram = "", bool TakeControlOnConnect = false,
             double MaxMoveMm = 300);
 
         private readonly Settings _s;
@@ -40,7 +44,6 @@ namespace Communication.Robot.Mitsubishi
             d.GetDouble("MaxOffsetMm", 50),
             d.GetDouble("MaxOffsetDeg", 30),
             MitsubishiPointSettings.Read(d),
-            d.GetInt("PointCount", 20),
             d.GetString("PointProgram").Trim(),
             d.GetBool("TakeControl"),
             d.GetDouble("MaxMoveMm", 300)));
@@ -263,31 +266,49 @@ namespace Communication.Robot.Mitsubishi
         // thư viện Melfa.Robot hiện chưa có lệnh đọc biến toàn cục (VAL/GVAL còn TODO).
         // Vì vậy điểm nằm TRONG MỘT CHƯƠNG TRÌNH (ô "Chương trình chứa điểm"); chương trình đó không được đang chạy.
 
-        public async Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default)
+        /// <summary>Số điểm tối đa đọc trong một lần (chặn lặp vô hạn nếu robot trả lời lạ).</summary>
+        private const int MaxPoints = 1000;
+
+        /// <summary>
+        /// Đọc tất cả điểm của chương trình chứa điểm, lần lượt theo thứ tự robot lưu:
+        /// LISTP&lt;END&gt; lấy tên điểm cuối làm mốc dừng, LISTP&lt;TOP&gt; lấy điểm đầu, rồi lặp LISTP&lt;+1&gt;.
+        /// Dừng khi tới điểm cuối, gặp lại điểm đã đọc, robot trả rỗng/báo hết, hoặc quá MaxPoints.
+        /// Không có cách dự phòng: robot từ chối LISTP&lt;TOP&gt; thì báo lỗi.
+        /// </summary>
+        public async Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default)
         {
             if (!_connected) throw new InvalidOperationException("Robot chưa kết nối.");
             RequireProgram();
             RequireControl();
-            int count = Math.Clamp(_s.PointCount, 1, 200);
-            var names = Enumerable.Range(1, count).Select(i => "P" + i.ToString(CultureInfo.InvariantCulture)).ToList();
 
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 return await Task.Run(() =>
                 {
-                    var found = new List<string>();
-                    string? lastError = null;
+                    var found = new List<RobotPointEntry>();
                     EditSession(() =>
                     {
-                        foreach (string name in names)
+                        string? lastName = null;
+                        try { lastName = ParseEntry(RawCommand("LISTP" + LocationCode(LocationType.Bottom)))?.Name; }
+                        catch (Exception ex) when (!IsLinkFailure(ex)) { /* không biết điểm cuối: dừng theo các điều kiện còn lại */ }
+
+                        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        string reply = RawCommand("LISTP" + LocationCode(LocationType.Top));
+                        while (true)
                         {
-                            try { LibReadPoint(name); found.Add(name); }
-                            catch (Exception ex) when (!IsLinkFailure(ex)) { lastError = ex.Message; }   // đứt đường truyền thì dừng ngay, không thử tiếp
+                            ct.ThrowIfCancellationRequested();
+                            var entry = ParseEntry(reply);
+                            if (entry == null || !seen.Add(entry.Name)) break;      // hết điểm (trả rỗng) hoặc quay vòng về điểm đã đọc
+                            found.Add(entry);
+                            if (lastName != null && string.Equals(entry.Name, lastName, StringComparison.OrdinalIgnoreCase)) break;
+                            if (found.Count >= MaxPoints) break;
+
+                            try { reply = RawCommand("LISTP" + LocationCode(LocationType.Next)); }
+                            catch (Exception ex) when (!IsLinkFailure(ex)) { break; }   // robot báo không còn điểm kế
                         }
                     }, save: false);
-                    if (found.Count == 0) throw new InvalidOperationException(lastError ?? "Không đọc được điểm nào từ chương trình " + _s.PointProgram);
-                    return (IReadOnlyList<string>)found;
+                    return (IReadOnlyList<RobotPointEntry>)found;
                 }, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -297,6 +318,85 @@ namespace Communication.Robot.Mitsubishi
                 throw;
             }
             finally { _lock.Release(); }
+        }
+
+        /// <summary>
+        /// Tách câu trả lời LISTP "TÊN=(x,y,z,a,b,c[,l1,l2])(f1,f2)" thành RobotPointEntry. Rỗng / không có tên → null (hết điểm).
+        /// Điểm P chỉ có tọa độ khi đọc đủ 6 trục là số và có nhóm cờ; thiếu (trục NaN, mất cờ) thì chỉ hiện chữ, không cho ghi.
+        /// </summary>
+        private static RobotPointEntry? ParseEntry(string reply)
+        {
+            string text = reply.Trim();
+            int eq = text.IndexOf('=');
+            if (eq <= 0) return null;
+            string name = text[..eq].Trim();
+            string value = text[(eq + 1)..].Trim();
+            if (name.Length == 0) return null;
+
+            char kind = char.ToUpperInvariant(name[0]) == 'J' ? 'J' : 'P';
+            RobotPoint? point = kind == 'P' && TryStrictPoint(value, out var p) ? p : null;
+            return new RobotPointEntry(name, kind, point, value);
+        }
+
+        private static readonly Regex PointText = new(@"^\(([^)]*)\)\s*\(([^)]*)\)", RegexOptions.Compiled);
+
+        /// <summary>Đọc chặt "(x,y,z,a,b,c[,...])(f1,f2)": 6 trục đầu phải là số (không NaN), phải có cờ. Không thì false.</summary>
+        private static bool TryStrictPoint(string value, out RobotPoint point)
+        {
+            point = default;
+            var m = PointText.Match(value);
+            if (!m.Success) return false;
+
+            string[] axes = m.Groups[1].Value.Split(',');
+            string[] flags = m.Groups[2].Value.Split(',');
+            if (axes.Length < 6 || flags.Length < 1) return false;
+
+            var v = new double[6];
+            for (int i = 0; i < 6; i++)
+                if (!double.TryParse(axes[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) || !double.IsFinite(v[i]))
+                    return false;
+            if (!int.TryParse(flags[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int f1)) return false;
+            int f2 = 0;
+            if (flags.Length > 1 && !int.TryParse(flags[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out f2)) return false;
+
+            point = new RobotPoint(v[0], v[1], v[2], v[3], v[4], v[5], f1, f2);
+            return true;
+        }
+
+        private static readonly Dictionary<LocationType, string> LocationCodes = new();
+
+        /// <summary>
+        /// Chữ vị trí cho lệnh LISTP (TOP / END / +1 / -1): lấy từ hàm ToCommandString() của chính thư viện Melfa.Robot
+        /// (tìm bằng reflection vì hàm đó có thể không công khai); không tìm thấy thì dùng chữ ghi trong chú thích của enum.
+        /// </summary>
+        private static string LocationCode(LocationType type)
+        {
+            lock (LocationCodes)
+            {
+                if (LocationCodes.TryGetValue(type, out string? cached)) return cached;
+                string code = type switch
+                {
+                    LocationType.Top => "TOP",
+                    LocationType.Bottom => "END",
+                    LocationType.Next => "+1",
+                    _ => "-1"
+                };
+                try
+                {
+                    Type[] types;
+                    try { types = typeof(MelfaRobot).Assembly.GetTypes(); }
+                    catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
+                    foreach (var t in types)
+                    {
+                        var method = t.GetMethod("ToCommandString", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                            null, new[] { typeof(LocationType) }, null);
+                        if (method?.Invoke(null, new object[] { type }) is string s && s.Length > 0) { code = s; break; }
+                    }
+                }
+                catch (Exception) { /* dùng chữ mặc định ở trên */ }
+                LocationCodes[type] = code;
+                return code;
+            }
         }
 
         public async Task<RobotPointReply> ReadPointAsync(string name, CancellationToken ct = default)
@@ -535,15 +635,70 @@ namespace Communication.Robot.Mitsubishi
             return false;
         }
 
-        /// <summary>Gọi hàm private DoCommandInternal(string) của MelfaRobot để lấy chữ trả về nguyên bản (chỉ dùng khi hàm công khai không phân tích được).</summary>
+        /// <summary>Lệnh thô, trả chữ robot trả về; robot báo lỗi lệnh thì trả "(lỗi) ..." (lỗi đường truyền vẫn ném ra để ngắt kết nối).</summary>
         private string LibRawCommand(string command)
         {
-            var method = typeof(MelfaRobot).GetMethod("DoCommandInternal",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
-                null, new[] { typeof(string) }, null);
-            if (method == null) return "(không gọi được lệnh thô)";
-            try { return method.Invoke(Lib, new object[] { command })?.ToString() ?? ""; }
-            catch (System.Reflection.TargetInvocationException ex) { return "(lỗi) " + (ex.InnerException?.Message ?? ex.Message); }
+            try { return RawCommand(command); }
+            catch (Exception ex) when (!IsLinkFailure(ex)) { return "(lỗi) " + ex.Message; }
+        }
+
+        /// <summary>
+        /// Gửi một lệnh R-protocol "số robot;slot;lệnh" trên chính đường TCP của thư viện và đọc ĐỦ câu trả lời.
+        /// Thư viện chỉ Read một lần vào bộ đệm 512 byte: câu trả lời bị chia gói hoặc dài thì phần còn lại nằm chờ và lệnh sau nhận lệch.
+        /// Ở đây: xả dữ liệu cũ còn sót trước khi gửi, rồi đọc tiếp khi câu trả lời chưa trọn (điểm chưa đóng ngoặc) trong tối đa 300 ms.
+        /// Khóa trên đối tượng MelfaRobot (cùng khóa thư viện dùng) để không chen lệnh với thư viện. Trả phần sau "QoK"; robot báo lỗi thì ném lỗi.
+        /// </summary>
+        private string RawCommand(string command, int slot = 1)
+        {
+            var robot = Lib;
+            if (StreamField?.GetValue(robot) is not NetworkStream stream)
+                throw new InvalidOperationException("Không lấy được đường truyền của thư viện Melfa.Robot (trường _Stream).");
+
+            lock (robot)
+            {
+                var buffer = new byte[2048];
+                while (stream.DataAvailable) stream.Read(buffer, 0, buffer.Length);     // câu trả lời cũ còn sót
+
+                byte[] cmd = Encoding.ASCII.GetBytes($"{robot.RobotNumber};{slot};{command}");
+                stream.Write(cmd, 0, cmd.Length);
+
+                var text = new StringBuilder();
+                int n = stream.Read(buffer, 0, buffer.Length);                          // có ReadTimeout (ApplyIoTimeout)
+                if (n <= 0) throw new IOException("Robot đã đóng kết nối.");
+                text.Append(Encoding.ASCII.GetString(buffer, 0, n));
+
+                long deadline = Environment.TickCount64 + 300;
+                while (true)
+                {
+                    if (stream.DataAvailable)
+                    {
+                        n = stream.Read(buffer, 0, buffer.Length);
+                        if (n <= 0) break;
+                        text.Append(Encoding.ASCII.GetString(buffer, 0, n));
+                        continue;
+                    }
+                    if (LooksComplete(text.ToString()) || Environment.TickCount64 > deadline) break;
+                    Thread.Sleep(5);
+                }
+
+                string ret = text.ToString();
+                if (ret.StartsWith("QoK", StringComparison.OrdinalIgnoreCase)) return ret[3..].TrimEnd('\r', '\n');
+                throw new InvalidOperationException($"Robot từ chối lệnh {command}: {ret.Trim()}");
+            }
+        }
+
+        private static readonly FieldInfo? StreamField =
+            typeof(MelfaRobot).GetField("_Stream", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        /// <summary>Câu trả lời đã trọn: lỗi (không phải QoK), không có tọa độ, hoặc số ngoặc mở = đóng và có đủ nhóm cờ khi là điểm vị trí.</summary>
+        private static bool LooksComplete(string text)
+        {
+            if (!text.StartsWith("QoK", StringComparison.OrdinalIgnoreCase)) return text.Length > 3;
+            int open = text.Count(c => c == '('), close = text.Count(c => c == ')');
+            if (open == 0) return true;
+            if (open != close) return false;
+            // Điểm vị trí P có 2 nhóm (tọa độ)(cờ); điểm khớp J chỉ 1 nhóm: chưa phân biệt được thì đợi thêm cho chắc
+            return open >= 2;
         }
 
         /// <summary>Thời gian chờ tối đa cho mỗi lệnh gửi / nhận robot. Quá hạn = coi như robot không trả lời.</summary>

@@ -86,6 +86,17 @@ namespace UI.Run
             DependencyProperty.Register(nameof(UndoEraseCommand), typeof(ICommand), typeof(ImageViewerPanel),
                                         new PropertyMetadata(null));
 
+        public static readonly DependencyProperty RedoEraseCommandProperty =
+            DependencyProperty.Register(nameof(RedoEraseCommand), typeof(ICommand), typeof(ImageViewerPanel),
+                                        new PropertyMetadata(null));
+
+        /// <summary>Được gọi khi bấm "Làm lại" / Ctrl+Y (lấy lại bước tẩy vừa hoàn tác).</summary>
+        public ICommand? RedoEraseCommand
+        {
+            get { return (ICommand?)GetValue(RedoEraseCommandProperty); }
+            set { SetValue(RedoEraseCommandProperty, value); }
+        }
+
         /// <summary>true: vùng xóa dùng cọ tẩy theo con trỏ (khung Ảnh xử lý) thay cho hình chữ nhật / tròn.</summary>
         public bool BrushMode
         {
@@ -198,12 +209,29 @@ namespace UI.Run
             _window.HMouseUp += (_, e) => BrushUp(e);
             _window.HMouseWheel += (_, e) => BrushWheel(e);
             _window.HMouseWheel += (_, _) => _fitted = false;     // người dùng zoom / kéo ảnh: giữ nguyên, không tự vừa lại
+
+            ImageHost.Children.Add(_window);
+
+            // Vòng tròn con trỏ của cọ tẩy (vẽ bằng WPF đè lên ảnh, không chặn chuột)
+            _cursor = new System.Windows.Shapes.Ellipse
+            {
+                Stroke = System.Windows.Media.Brushes.Orange,
+                StrokeThickness = 1.5,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            var overlay = new Canvas { IsHitTestVisible = false };
+            overlay.Children.Add(_cursor);
+            ImageHost.Children.Add(overlay);
+            ImageHost.PreviewMouseMove += (_, me) => MoveCursor(me.GetPosition(ImageHost));
+            ImageHost.MouseLeave += (_, _) => _cursor.Visibility = Visibility.Collapsed;
+            Focusable = true;
+            PreviewKeyDown += OnBrushKey;
             _window.HMouseDown += (_, _) => _fitted = false;
             _window.SizeChanged += (_, _) =>
             {
                 if (_fitted && _shownWidth > 0) FitImage(_shownWidth, _shownHeight);
             };
-            ImageHost.Children.Add(_window);
         }
 
         private void Render()
@@ -270,7 +298,43 @@ namespace UI.Run
         // ================= XÓA VIỀN KHI HỌC MẪU =================
 
         /// <summary>Vẽ các vùng xóa đã lưu (màu đỏ) để thấy chỗ nào không lấy viền.</summary>
-        private void DrawSavedEraseAreas(HWindow window) => DrawAreas(window, EraseAreas);
+        private void DrawSavedEraseAreas(HWindow window)
+        {
+            if (!BrushMode) { DrawAreas(window, EraseAreas); return; }
+            DrawErased(window, EraseAreas);
+        }
+
+        /// <summary>
+        /// Khung cọ tẩy (Xem mẫu): vùng đã tẩy hiện như Paint — vẽ lại ảnh gốc lên chỗ đó (viền cũ biến mất), chỉ viền mảnh
+        /// màu xám để biết chỗ đã tẩy. Xem mẫu lại xong thì viền mẫu mới vốn đã không có ở đó.
+        /// </summary>
+        private void DrawErased(HWindow window, string? text)
+        {
+            var areas = ShapeEraseAreas.Parse(text, out _);
+            if (areas == null || areas.Count == 0 || Display?.Image == null) return;
+            try
+            {
+                HRegion? union = null;
+                foreach (var a in areas)
+                {
+                    using var one = ShapeEraseAreas.MakeRegion(a);
+                    var next = union == null ? one.CopyObj(1, -1) : union.Union2(one);
+                    union?.Dispose();
+                    union = next;
+                }
+                if (union == null) return;
+                using (union)
+                using (var patch = Display.Image.ReduceDomain(union))
+                {
+                    window.DispObj(patch);
+                    window.SetDraw("margin");
+                    window.SetLineWidth(1);
+                    window.SetColor("dim gray");
+                    window.DispObj(union);
+                }
+            }
+            catch (HalconException) { }
+        }
 
         /// <summary>Tô mờ các vùng xóa (màu cam, không dùng đỏ vì đỏ là Region nhận vào của FindShape) kèm viền đậm để dễ thấy.</summary>
         private static void DrawAreas(HWindow window, string? text)
@@ -353,7 +417,9 @@ namespace UI.Run
             BrushToggle.Visibility = supported && brush ? Visibility.Visible : Visibility.Collapsed;
             BrushModeBox.Visibility = supported && brush ? Visibility.Visible : Visibility.Collapsed;
             BrushSizeText.Visibility = supported && brush && BrushToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            EraseUndoButton.Visibility = supported && brush && !string.IsNullOrWhiteSpace(EraseAreas) ? Visibility.Visible : Visibility.Collapsed;
+            BrushSizeSlider.Visibility = BrushSizeText.Visibility;
+            EraseRedoButton.Visibility = supported && brush ? Visibility.Visible : Visibility.Collapsed;
+            EraseUndoButton.Visibility = supported && brush ? Visibility.Visible : Visibility.Collapsed;
             EraseClearButton.Visibility = supported && !editing && !string.IsNullOrWhiteSpace(EraseAreas)
                 ? Visibility.Visible : Visibility.Collapsed;
             EraseOkButton.Visibility = supported && editing ? Visibility.Visible : Visibility.Collapsed;
@@ -394,6 +460,7 @@ namespace UI.Run
         {
             if (!BrushOn) return;
             _brushRadius = Math.Clamp(_brushRadius + (e.Delta > 0 ? 2 : -2), 2, 200);
+            BrushSizeSlider.Value = _brushRadius;
             BrushSizeText.Text = $"Cỡ: {_brushRadius:0} px";
             DrawCursor(e.Row, e.Column);
         }
@@ -401,14 +468,19 @@ namespace UI.Run
         private void BrushDown(HSmartWindowControlWPF.HMouseEventArgsWPF e)
         {
             if (!BrushOn || e.Button != System.Windows.Input.MouseButton.Left) return;
+            Focus();                                              // nhận Ctrl+Z / Ctrl+Y
             _stroke = new List<(double, double)> { (e.Row, e.Column) };
-            RepaintForBrush();
+            _drawnTo = (e.Row, e.Column);
+            if (BrushWholeContour) RepaintForBrush();
+            else EraseSegment(e.Row, e.Column, e.Row, e.Column);
         }
 
         private void BrushMove(HSmartWindowControlWPF.HMouseEventArgsWPF e)
         {
             if (!BrushOn) return;
-            if (_stroke != null)
+            if (_stroke == null) return;
+
+            if (BrushWholeContour)
             {
                 var last = _stroke[^1];
                 if (Math.Sqrt(Math.Pow(e.Row - last.Row, 2) + Math.Pow(e.Column - last.Col, 2)) >= Math.Max(1.0, _brushRadius / 2))
@@ -416,7 +488,19 @@ namespace UI.Run
                     _stroke.Add((e.Row, e.Column));
                     RepaintForBrush();
                 }
+                return;
             }
+
+            // Kiểu Paint: tẩy ngay từng đoạn nhỏ theo con trỏ (chỉ vẽ đoạn mới, không vẽ lại cả khung → mượt)
+            var from = _drawnTo ?? _stroke[^1];
+            if (Math.Abs(e.Row - from.Row) + Math.Abs(e.Column - from.Col) < 0.5) return;
+            EraseSegment(from.Row, from.Col, e.Row, e.Column);
+            _drawnTo = (e.Row, e.Column);
+
+            // Lưu điểm cách nhau ≤ 1/3 cỡ cọ: hợp các hình tròn phủ kín đúng vệt vừa tẩy
+            var stored = _stroke[^1];
+            if (Math.Sqrt(Math.Pow(e.Row - stored.Row, 2) + Math.Pow(e.Column - stored.Col, 2)) >= Math.Max(1.0, _brushRadius / 3))
+                _stroke.Add((e.Row, e.Column));
         }
 
         private void BrushUp(HSmartWindowControlWPF.HMouseEventArgsWPF e)
@@ -425,12 +509,15 @@ namespace UI.Run
             _stroke = null;
             _cursorShown = null;
             if (stroke == null || !BrushOn) return;
+            if (_drawnTo is { } end && (end.Row != stroke[^1].Row || end.Col != stroke[^1].Col)) stroke.Add(end);   // điểm cuối
+            _drawnTo = null;
 
             var areas = BuildBrushAreas(stroke);
+            if (areas.Count == 0) { Render(); return; }
+            string text = ShapeEraseAreas.Format(areas);              // cả nét = MỘT bước (một lần hoàn tác, một lần xem mẫu lại)
             var command = EraseCommand;
-            foreach (var a in areas)
-                if (command != null && command.CanExecute(ShapeEraseAreas.Format(new[] { a }))) command.Execute(ShapeEraseAreas.Format(new[] { a }));
-            Render();                 // ảnh vẽ lại với các nét tẩy đã lưu (Xem mẫu lại để thấy viền mới)
+            if (command != null && command.CanExecute(text)) command.Execute(text);
+            Render();                 // vùng tẩy đã lưu; viền mẫu mới hiện khi xem mẫu lại xong (tự chạy)
         }
 
         /// <summary>Chế độ 1: một nét theo đường rê. Chế độ 2: mỗi đường viền bị nét chạm vào thành một nét phủ hết đường viền đó.</summary>
@@ -489,6 +576,65 @@ namespace UI.Run
         private void DrawCursor(double row, double col) { }
 
         private void EraseCursor() { _cursorShown = null; }
+
+        private (double Row, double Col)? _drawnTo;               // điểm cuối đã tẩy trên màn hình (nét đang rê)
+        private System.Windows.Shapes.Ellipse? _cursor;
+
+        /// <summary>Tẩy ngay một đoạn trên màn hình: vẽ ảnh gốc đè lên vệt cọ (viền dưới cọ biến mất, như cục tẩy Paint).</summary>
+        private void EraseSegment(double r1, double c1, double r2, double c2)
+        {
+            if (!_ready || _window == null || Display?.Image == null) return;
+            try
+            {
+                var window = _window.HalconWindow;
+                using var line = new HRegion();
+                line.GenRegionLine(r1, c1, r2, c2);
+                using var band = line.DilationCircle(Math.Max(0.5, _brushRadius));
+                using var patch = Display.Image.ReduceDomain(band);
+                window.DispObj(patch);
+            }
+            catch (HalconException) { }
+        }
+
+        /// <summary>Vòng tròn con trỏ đúng cỡ cọ (đổi theo mức zoom).</summary>
+        private void MoveCursor(Point p)
+        {
+            if (_cursor == null || _window == null) return;
+            if (!BrushOn) { _cursor.Visibility = Visibility.Collapsed; return; }
+            var part = _window.HImagePart;
+            double scale = part.Width > 0 ? _window.ActualWidth / part.Width : 1;
+            double d = Math.Max(4, 2 * _brushRadius * scale);
+            _cursor.Width = d;
+            _cursor.Height = d;
+            Canvas.SetLeft(_cursor, p.X - d / 2);
+            Canvas.SetTop(_cursor, p.Y - d / 2);
+            _cursor.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>Ctrl+Z: hoàn tác, Ctrl+Y (hoặc Ctrl+Shift+Z): làm lại, khi đang bật Tẩy.</summary>
+        private void OnBrushKey(object sender, KeyEventArgs e)
+        {
+            if (!BrushOn || (Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            ICommand? command = e.Key == Key.Z && !shift ? UndoEraseCommand
+                              : e.Key == Key.Y || (e.Key == Key.Z && shift) ? RedoEraseCommand
+                              : null;
+            if (command == null) return;
+            if (command.CanExecute(null)) command.Execute(null);
+            e.Handled = true;
+        }
+
+        private void BrushSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            _brushRadius = Math.Round(e.NewValue);
+            if (BrushSizeText != null) BrushSizeText.Text = $"Cỡ: {_brushRadius:0} px";
+        }
+
+        private void EraseRedo_Click(object sender, RoutedEventArgs e)
+        {
+            var command = RedoEraseCommand;
+            if (command != null && command.CanExecute(null)) command.Execute(null);
+        }
 
         private void EraseUndo_Click(object sender, RoutedEventArgs e)
         {

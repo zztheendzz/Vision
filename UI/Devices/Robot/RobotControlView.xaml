@@ -172,17 +172,19 @@
                                Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
 
 
-            <!-- Điểm: đọc danh sách từ chương trình, chọn điểm cần bù -->
+            <!-- Điểm: đọc tất cả điểm của chương trình, chọn điểm cần bù, sửa và ghi điểm -->
             <TextBlock Text="Điểm trong chương trình" FontWeight="SemiBold" Margin="0,18,0,6"
                                Foreground="{StaticResource VsAccentBrush}" />
             <WrapPanel>
-                <Button Content="Đọc danh sách điểm" Style="{StaticResource OutlineButton}"
-                                IsEnabled="{Binding IsConnected}" Command="{Binding ReadPointListCommand}" />
-                <ComboBox MinWidth="120" Margin="8,0,0,0"
-                                  ItemsSource="{Binding RobotPoints}"
-                                  SelectedItem="{Binding SelectedPoint, Mode=TwoWay}" />
-                <Button Content="Xem giá trị" Style="{StaticResource OutlineButton}"
-                                IsEnabled="{Binding IsConnected}" Command="{Binding ShowPointCommand}" />
+                <Button Content="Đọc tất cả điểm" Style="{StaticResource OutlineButton}"
+                                IsEnabled="{Binding IsConnected}" Command="{Binding ReadPointListCommand}"
+                                ToolTip="Đọc lần lượt mọi điểm (P và J) của 'Chương trình chứa điểm'. Cần chiếm quyền, chương trình không được đang chạy" />
+                <TextBlock Text="Lọc" VerticalAlignment="Center" Margin="12,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="120" Text="{Binding PointFilter, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Gõ một phần tên điểm, ví dụ HOME hoặc P1" />
+                <Button Content="Xem giá trị" Style="{StaticResource OutlineButton}" Margin="12,0,0,0"
+                                IsEnabled="{Binding IsConnected}" Command="{Binding ShowPointCommand}"
+                                ToolTip="Đọc lại điểm đã chọn từ robot" />
                 <Button Content="Đi tới điểm" Style="{StaticResource AccentButton}"
                                 IsEnabled="{Binding IsConnected}" Command="{Binding GoToPointCommand}"
                                 ToolTip="Robot chuyển động thật tới điểm đã chọn (có hộp thoại xác nhận)" />
@@ -193,8 +195,49 @@
                                 IsEnabled="{Binding IsConnected}" Command="{Binding WritePointBackCommand}"
                                 ToolTip="Đọc điểm rồi ghi lại đúng giá trị đó (điểm không đổi) để thử đường ghi" />
             </WrapPanel>
-            <TextBlock Text="Điểm chọn ở đây cũng là 'Điểm cần bù' ở tab Thông số. Đi tới điểm dùng kiểu đường đi (MVS/MOV) và tốc độ ở các mục phía trên."
-                               Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
+
+            <DataGrid ItemsSource="{Binding VisiblePoints}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
+                      CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                      MaxHeight="260" MinHeight="80" Margin="0,8,0,0">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Tên" Binding="{Binding Name}" Width="90" />
+                    <DataGridTextColumn Header="Loại" Binding="{Binding KindText}" Width="80" />
+                    <DataGridTextColumn Header="Giá trị" Binding="{Binding DisplayValue}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <!-- Sửa điểm đang chọn -->
+            <TextBlock Text="{Binding EditTitle}" FontWeight="SemiBold" Margin="0,10,0,6" TextWrapping="Wrap" />
+            <WrapPanel IsEnabled="{Binding CanEditSelected}">
+                <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="70" Text="{Binding EditX, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="Y" VerticalAlignment="Center" Margin="10,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="70" Text="{Binding EditY, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="Z" VerticalAlignment="Center" Margin="10,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="70" Text="{Binding EditZ, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="A" VerticalAlignment="Center" Margin="10,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="60" Text="{Binding EditA, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="B" VerticalAlignment="Center" Margin="10,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="60" Text="{Binding EditB, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="C" VerticalAlignment="Center" Margin="10,0,4,0" Foreground="{StaticResource VsMutedBrush}" />
+                <TextBox Width="60" Text="{Binding EditC, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Text="{Binding EditFlagsText}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                   Foreground="{StaticResource VsMutedBrush}"
+                                   ToolTip="Cờ cấu hình (tư thế tay robot) giữ theo điểm; đổi khi lấy vị trí hiện tại" />
+            </WrapPanel>
+            <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding CanEditSelected}">
+                <Button Content="Lấy vị trí hiện tại" Style="{StaticResource OutlineButton}"
+                                IsEnabled="{Binding IsConnected}" Command="{Binding TeachCurrentPositionCommand}"
+                                ToolTip="Điền vị trí robot đang đứng (kèm cờ) vào các ô trên, chưa ghi" />
+                <Button Content="Hoàn lại" Style="{StaticResource OutlineButton}" Command="{Binding ResetEditCommand}"
+                                ToolTip="Đưa các ô về giá trị đã đọc của điểm" />
+                <Button Content="Ghi vào robot" Style="{StaticResource AccentButton}"
+                                IsEnabled="{Binding IsConnected}" Command="{Binding WriteEditedPointCommand}"
+                                ToolTip="Hỏi xác nhận (cũ / mới / độ lệch), ghi điểm, đọc lại kiểm tra rồi nạp lại chương trình" />
+            </WrapPanel>
+            <TextBlock Text="Điểm chọn ở đây cũng là 'Điểm cần bù' ở tab Thông số. Ghi điểm cần chiếm quyền, chương trình không được đang chạy; ghi xong chương trình được nạp lại (về dòng đầu). Điểm khớp (J) chỉ xem."
+                               TextWrapping="Wrap" Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

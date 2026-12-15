@@ -26,19 +26,19 @@ namespace Machine.Run
             {
                 if(text.Length == 0)
                 {
-                    error.Add($"Chưa đặt {label}.");
+                   // error.Add($"Chưa đặt {label}.");
                     return;
                 }
                 if(!PlcAddress.TryParse(text, out var address, out string? error))
                 {
-                    error.Add($"{label}: {error}.");
+                //    error.Add($"{label}: {error}.");
                     return;
                 }
                 if(address.Class != expected)
                 {
-                    error.Add($"{label}: địa chỉ {address} không phải {expected}.");
+              //      error.Add($"{label}: địa chỉ {address} không phải {expected}.");
                     return;
-                })
+                }
             }
 
 

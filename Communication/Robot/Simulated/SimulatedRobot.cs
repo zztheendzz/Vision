@@ -110,11 +110,14 @@ namespace Communication.Robot.Simulated
 
 
 
-        public Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default)
         {
             if (!_connected) throw new InvalidOperationException("Robot giả lập chưa kết nối.");
             lock (_gate)
-                return Task.FromResult<IReadOnlyList<string>>(_points.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList());
+                return Task.FromResult<IReadOnlyList<RobotPointEntry>>(_points
+                    .OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(k => new RobotPointEntry(k.Key, 'P', k.Value, k.Value.ToMelfa()))
+                    .ToList());
         }
 
         public Task<RobotPointReply> ReadPointAsync(string name, CancellationToken ct = default)

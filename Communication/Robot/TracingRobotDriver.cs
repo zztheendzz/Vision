@@ -74,11 +74,22 @@ namespace Communication.Robot
             return text;
         }
 
-        public async Task<IReadOnlyList<string>> ListPointsAsync(CancellationToken ct = default)
+        public async Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default)
         {
-            var list = await _inner.ListPointsAsync(ct).ConfigureAwait(false);
-            CommTrace.Write(_name, "ĐỌC", $"danh sách điểm ({list.Count} điểm)");
-            return list;
+            CommTrace.Write(_name, "LỆNH", "đọc tất cả điểm của chương trình");
+            try
+            {
+                var list = await _inner.ListPointsAsync(ct).ConfigureAwait(false);
+                CommTrace.Write(_name, "ĐỌC", $"danh sách điểm ({list.Count} điểm)");
+                // Ghi chữ gốc robot trả về cho từng điểm để đối chiếu (giới hạn để nhật ký không bị tràn)
+                foreach (var e in list.Take(300)) CommTrace.Write(_name, "ĐỌC", $"{e.Name}={e.Value}");
+                return list;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                CommTrace.Write(_name, "LỖI", "đọc danh sách điểm: " + ex.Message);
+                throw;
+            }
         }
 
         private async Task<RobotReply> Trace(string what, Func<Task<RobotReply>> call)

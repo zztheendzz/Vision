@@ -24,16 +24,22 @@
                         <!-- Tẩy theo con trỏ (khung Ảnh xử lý sau Xem mẫu): giữ chuột trái và rê để xóa, lăn chuột đổi cỡ -->
                         <ToggleButton x:Name="BrushToggle" Content="Tẩy" Visibility="Collapsed" Checked="BrushToggle_Changed" Unchecked="BrushToggle_Changed"
                                       Margin="0,0,4,0" Padding="8,0"
-                                      ToolTip="Bật tẩy: giữ chuột trái và rê lên các nét thừa để xóa. Lăn chuột để đổi cỡ tẩy" />
+                                      ToolTip="Bật tẩy (như cục tẩy Paint): giữ chuột trái và rê lên viền thừa, nhả chuột là mẫu được tạo lại ngay. Lăn chuột đổi cỡ, Ctrl+Z / Ctrl+Y hoàn tác / làm lại" />
                         <ComboBox x:Name="BrushModeBox" Visibility="Collapsed" SelectedIndex="0" Margin="0,0,4,0" MinWidth="170"
                                   SelectionChanged="BrushMode_Changed">
                             <ComboBoxItem Content="1: chỉ đoạn dưới con trỏ" />
                             <ComboBoxItem Content="2: cả đường viền bị chạm" />
                         </ComboBox>
-                        <TextBlock x:Name="BrushSizeText" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,8,0"
-                                   Foreground="{StaticResource VsMutedBrush}" />
-                        <Button x:Name="EraseUndoButton" Content="Hoàn tác" Click="EraseUndo_Click" Visibility="Collapsed" Margin="0,0,4,0"
-                                ToolTip="Bỏ nét tẩy vừa làm" />
+                        <TextBlock x:Name="BrushSizeText" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,4,0"
+                                   Foreground="{StaticResource VsMutedBrush}" Text="Cỡ: 8 px" />
+                        <!-- Cỡ cọ (bán kính, pixel ảnh): kéo thanh hoặc lăn chuột trên ảnh -->
+                        <Slider x:Name="BrushSizeSlider" Visibility="Collapsed" Minimum="2" Maximum="200" Value="8" Width="110"
+                                VerticalAlignment="Center" Margin="0,0,8,0" SmallChange="1" LargeChange="10"
+                                ValueChanged="BrushSize_Changed" ToolTip="Cỡ cọ tẩy (lăn chuột trên ảnh cũng đổi cỡ)" />
+                        <Button x:Name="EraseUndoButton" Content="↶ Hoàn tác" Click="EraseUndo_Click" Visibility="Collapsed" Margin="0,0,4,0"
+                                ToolTip="Bỏ bước tẩy vừa làm (Ctrl+Z)" />
+                        <Button x:Name="EraseRedoButton" Content="↷ Làm lại" Click="EraseRedo_Click" Visibility="Collapsed" Margin="0,0,4,0"
+                                ToolTip="Lấy lại bước vừa hoàn tác (Ctrl+Y)" />
                         <Button x:Name="EraseRectButton" Content="+ Xóa ▭" Click="EraseRect_Click" Visibility="Collapsed"
                                 ToolTip="Thêm vùng chữ nhật: đường viền nằm trong vùng này sẽ KHÔNG vào mẫu. Kéo, đổi cỡ rồi bấm Xác nhận" />
                         <Button x:Name="EraseCircleButton" Content="+ Xóa ○" Click="EraseCircle_Click" Visibility="Collapsed"

@@ -78,6 +78,18 @@ namespace Communication.Robot
         public static bool IsValidName(string? name) => name != null && Regex.IsMatch(name, @"^[A-Za-z][A-Za-z0-9_]{0,15}$");
     }
 
+    /// <summary>
+    /// Một điểm đọc được từ chương trình robot (LISTP): tên, loại ('P' = điểm vị trí, 'J' = điểm khớp),
+    /// tọa độ (chỉ có với điểm P đọc đủ 6 trục và cờ) và phần giá trị robot trả về nguyên bản.
+    /// </summary>
+    public sealed record RobotPointEntry(string Name, char Kind, RobotPoint? Point, string Value)
+    {
+        /// <summary>Ghi được vào robot: điểm vị trí P, tên thường (không phải mảng), đã đọc đủ tọa độ và cờ.</summary>
+        public bool CanWrite => Kind == 'P' && Point.HasValue && RobotPoint.IsValidName(Name);
+        public string KindText => Kind == 'J' ? "Khớp (J)" : "Vị trí (P)";
+        public string DisplayValue => Point?.ToString() ?? Value;
+    }
+
     public sealed record RobotPointReply(bool Ok, RobotPoint Point, string? Error = null)
     {
         public static RobotPointReply Success(RobotPoint p) => new(true, p);

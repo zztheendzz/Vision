@@ -341,7 +341,8 @@
                                        Roi="{Binding Roi.ProcessedRoi}" RoiChangedCommand="{Binding Roi.ApplyCommand}"
                                        EraseAreas="{Binding Roi.ProcessedSketch}" EraseCommand="{Binding Roi.AddSketchAreaCommand}"
                                        ClearEraseCommand="{Binding Roi.ClearSketchAreasCommand}"
-                                       BrushMode="True" UndoEraseCommand="{Binding Roi.UndoSketchAreaCommand}" />
+                                       BrushMode="True" UndoEraseCommand="{Binding Roi.UndoSketchAreaCommand}"
+                                       RedoEraseCommand="{Binding Roi.RedoSketchAreaCommand}" />
             </Grid>
         </Grid>
     </DockPanel>

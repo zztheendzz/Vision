@@ -25,7 +25,149 @@ namespace UI.Devices
         // ---------- Robot: danh sách điểm, chọn điểm cần bù ----------
 
         [ObservableProperty] private string? _selectedPoint;
-        public ObservableCollection<string> RobotPoints { get; } = new();
+
+        // ---------- Danh sách tất cả điểm của chương trình (tên, loại, giá trị) + ô lọc + sửa / ghi điểm ----------
+
+        private readonly List<RobotPointEntry> _allPoints = new();
+        /// <summary>Các điểm đang hiện (đã lọc theo ô lọc).</summary>
+        public ObservableCollection<RobotPointEntry> VisiblePoints { get; } = new();
+        [ObservableProperty] private string _pointFilter = "";
+        [ObservableProperty] private RobotPointEntry? _selectedEntry;
+
+        // Ô sửa điểm đang chọn. Cờ cấu hình giữ theo điểm (hoặc theo vị trí hiện tại khi bấm "Lấy vị trí hiện tại")
+        [ObservableProperty] private double _editX;
+        [ObservableProperty] private double _editY;
+        [ObservableProperty] private double _editZ;
+        [ObservableProperty] private double _editA;
+        [ObservableProperty] private double _editB;
+        [ObservableProperty] private double _editC;
+        [ObservableProperty] private string _editFlagsText = "";
+        private int _editFlag1, _editFlag2;
+
+        public string EditTitle => SelectedEntry == null ? "Sửa điểm: chọn một điểm trong danh sách"
+            : SelectedEntry.CanWrite ? $"Sửa điểm {SelectedEntry.Name}"
+            : $"Điểm {SelectedEntry.Name}: chỉ xem (chỉ ghi được điểm vị trí P tên thường, đọc đủ 6 trục và cờ)";
+        public bool CanEditSelected => SelectedEntry?.CanWrite == true;
+
+        partial void OnPointFilterChanged(string value) => ApplyPointFilter();
+
+        partial void OnSelectedEntryChanged(RobotPointEntry? value)
+        {
+            if (value != null) SelectedPoint = value.Name;     // cũng là "Điểm cần bù" như trước
+            LoadEditFromEntry(value);
+            OnPropertyChanged(nameof(EditTitle));
+            OnPropertyChanged(nameof(CanEditSelected));
+        }
+
+        private void ApplyPointFilter()
+        {
+            string f = (PointFilter ?? "").Trim();
+            var keep = SelectedEntry;
+            VisiblePoints.Clear();
+            foreach (var e in _allPoints)
+                if (f.Length == 0 || e.Name.Contains(f, StringComparison.OrdinalIgnoreCase)) VisiblePoints.Add(e);
+            SelectedEntry = keep != null && VisiblePoints.Contains(keep) ? keep : null;
+        }
+
+        private void LoadEditFromEntry(RobotPointEntry? entry)
+        {
+            if (entry?.Point is RobotPoint p) SetEdit(p);
+            else
+            {
+                EditX = EditY = EditZ = EditA = EditB = EditC = 0;
+                _editFlag1 = _editFlag2 = 0;
+                EditFlagsText = "";
+            }
+        }
+
+        private void SetEdit(RobotPoint p)
+        {
+            EditX = p.X; EditY = p.Y; EditZ = p.Z; EditA = p.A; EditB = p.B; EditC = p.C;
+            _editFlag1 = p.Flag1; _editFlag2 = p.Flag2;
+            EditFlagsText = $"cờ ({p.Flag1},{p.Flag2})";
+        }
+
+        /// <summary>Thay một điểm trong danh sách bằng giá trị mới (sau khi ghi thành công).</summary>
+        private void ReplaceEntry(RobotPointEntry oldEntry, RobotPointEntry newEntry)
+        {
+            int i = _allPoints.IndexOf(oldEntry);
+            if (i >= 0) _allPoints[i] = newEntry;
+            int j = VisiblePoints.IndexOf(oldEntry);
+            if (j >= 0) VisiblePoints[j] = newEntry;
+            SelectedEntry = newEntry;
+        }
+
+        /// <summary>Điểm đã đọc trong danh sách theo tên (không phân biệt hoa thường), hoặc null.</summary>
+        private RobotPointEntry? CachedEntry(string name)
+            => _allPoints.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>"Lấy vị trí hiện tại": điền vị trí robot đang đứng (kèm cờ) vào ô sửa điểm, chưa ghi.</summary>
+        [RelayCommand]
+        private async Task TeachCurrentPositionAsync()
+        {
+            if (!TryGetRobot(out var robot)) return;
+            var entry = SelectedEntry;
+            if (entry == null) { Message = "Chọn một điểm trong danh sách trước"; return; }
+            if (!entry.CanWrite) { Message = EditTitle; return; }
+
+            var r = await robot.GetCurrentPointAsync();
+            if (!r.Ok) { Message = "Đọc vị trí hiện tại lỗi: " + r.Error; return; }
+            SetEdit(r.Point);
+            if (entry.Point is RobotPoint old && (old.Flag1 != r.Point.Flag1 || old.Flag2 != r.Point.Flag2))
+                EditFlagsText += $"  (khác cờ cũ {old.Flag1},{old.Flag2})";
+            Message = $"Đã lấy vị trí hiện tại vào ô sửa {entry.Name}. Bấm 'Ghi vào robot' để ghi";
+        }
+
+        /// <summary>"Hoàn lại": đưa ô sửa về giá trị đã đọc của điểm.</summary>
+        [RelayCommand]
+        private void ResetEdit()
+        {
+            LoadEditFromEntry(SelectedEntry);
+            Message = SelectedEntry == null ? "" : $"Đã hoàn lại giá trị đọc được của {SelectedEntry.Name}";
+        }
+
+        /// <summary>"Ghi vào robot": xác nhận (cũ / mới / độ lệch) rồi ghi điểm, đọc lại kiểm tra, cập nhật danh sách.</summary>
+        [RelayCommand]
+        private async Task WriteEditedPointAsync()
+        {
+            if (!TryGetRobot(out var robot)) return;
+            var entry = SelectedEntry;
+            if (entry == null) { Message = "Chọn một điểm trong danh sách trước"; return; }
+            if (!entry.CanWrite || entry.Point is not RobotPoint old) { Message = EditTitle; return; }
+
+            var next = new RobotPoint(EditX, EditY, EditZ, EditA, EditB, EditC, _editFlag1, _editFlag2);
+            if (!new[] { next.X, next.Y, next.Z, next.A, next.B, next.C }.All(double.IsFinite))
+            {
+                Message = "Tọa độ không hợp lệ";
+                return;
+            }
+
+            double dx = next.X - old.X, dy = next.Y - old.Y, dz = next.Z - old.Z;
+            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            double da = next.A - old.A, db = next.B - old.B, dc = next.C - old.C;
+            bool flagsChanged = next.Flag1 != old.Flag1 || next.Flag2 != old.Flag2;
+            if (dist < 0.0005 && Math.Abs(da) < 0.0005 && Math.Abs(db) < 0.0005 && Math.Abs(dc) < 0.0005 && !flagsChanged)
+            {
+                Message = $"{entry.Name}: giá trị không đổi, không ghi";
+                return;
+            }
+
+            string msg =
+                $"Ghi điểm {entry.Name} vào chương trình {Config.GetString("PointProgram").Trim()}:\n\n" +
+                $"Cũ:  {old}\nMới: {next}\n\n" +
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Lệch: dX {dx:0.###}  dY {dy:0.###}  dZ {dz:0.###} mm (cách {dist:0.##} mm)\n      dA {da:0.###}  dB {db:0.###}  dC {dc:0.###} °\n") +
+                (flagsChanged ? $"\nCỜ CẤU HÌNH ĐỔI: ({old.Flag1},{old.Flag2}) → ({next.Flag1},{next.Flag2}), tư thế tay robot có thể khác.\n" : "") +
+                "\nChương trình không được đang chạy. Ghi xong app nạp lại chương trình (về dòng đầu).\nGhi điểm?";
+            if (!_owner.Dialogs.Confirm(msg)) return;
+
+            Message = $"Đang ghi {entry.Name}...";
+            var write = await robot.WritePointAsync(entry.Name, next);
+            if (!write.Accepted) { Message = $"Ghi điểm {entry.Name} lỗi: {write.Error}"; return; }
+
+            ReplaceEntry(entry, entry with { Point = next, Value = next.ToMelfa() });
+            Message = "Đã ghi: " + write.Raw;
+        }
 
         partial void OnSelectedPointChanged(string? value)
         {
@@ -211,7 +353,10 @@ namespace UI.Devices
             string name = (SelectedPoint ?? "").Trim();
             if (name.Length == 0) { Message = "Chọn một điểm trong danh sách trước"; return; }
 
-            var read = await robot.ReadPointAsync(name);
+            // Đã có tọa độ trong danh sách thì dùng luôn, không đọc lại
+            RobotPointReply read = CachedEntry(name)?.Point is RobotPoint cached
+                ? RobotPointReply.Success(cached)
+                : await robot.ReadPointAsync(name);
             if (!read.Ok) { Message = $"Đọc điểm {name} lỗi: {read.Error}"; return; }
 
             TargetX = read.Point.X; TargetY = read.Point.Y; TargetZ = read.Point.Z;
@@ -328,17 +473,23 @@ namespace UI.Devices
         private async Task ReadPointListAsync()
         {
             if (!TryGetRobot(out var robot)) return;
-            Message = "Đang đọc danh sách điểm từ robot...";
+            Message = "Đang đọc tất cả điểm của chương trình từ robot...";
             try
             {
-                var names = await robot.ListPointsAsync();
-                RobotPoints.Clear();
-                foreach (var n in names) RobotPoints.Add(n);
+                var list = await robot.ListPointsAsync();
+                _allPoints.Clear();
+                _allPoints.AddRange(list);
+                SelectedEntry = null;
+                ApplyPointFilter();
 
                 // Giữ điểm đã chọn trước đó nếu vẫn còn trong danh sách
                 string current = Config.GetString("TargetPoint");
-                SelectedPoint = names.Contains(current) ? current : null;
-                Message = $"Thấy {names.Count} điểm. Chọn điểm cần bù trong danh sách.";
+                SelectedEntry = VisiblePoints.FirstOrDefault(e => string.Equals(e.Name, current, StringComparison.OrdinalIgnoreCase));
+
+                int joints = list.Count(e => e.Kind == 'J');
+                Message = list.Count == 0
+                    ? $"Chương trình {Config.GetString("PointProgram").Trim()} không có điểm nào"
+                    : $"Đọc được {list.Count} điểm ({list.Count - joints} điểm P, {joints} điểm J). Chọn điểm để xem / sửa.";
             }
             catch (Exception ex)
             {
@@ -372,6 +523,9 @@ namespace UI.Devices
 
             var reply = await robot.ReadPointAsync(name.Trim());
             Message = reply.Ok ? $"{name} = {reply.Point}" : $"Đọc điểm {name} lỗi: {reply.Error}";
+            // Cập nhật lại dòng trong danh sách theo giá trị vừa đọc
+            if (reply.Ok && CachedEntry(name.Trim()) is { Kind: 'P' } entry)
+                ReplaceEntry(entry, entry with { Point = reply.Point, Value = reply.Point.ToMelfa() });
         }
     }
 }
