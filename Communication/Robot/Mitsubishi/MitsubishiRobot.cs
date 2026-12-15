@@ -1,4 +1,4 @@
-
+﻿
 using Communication.Common;
 using Communication.Common.Config;
 using Communication.Common.Transport;
@@ -49,6 +49,10 @@ namespace Communication.Robot.Mitsubishi
             d.GetDouble("MaxMoveMm", 300)));
 
         public RobotPointSettings PointSettings => _s.Points;
+
+        private volatile string _program = "";
+        /// <summary>Tên chương trình chứa điểm dùng ở lần đọc/ghi gần nhất (ô cấu hình, hoặc chương trình đang nạp ở slot 1 khi ô trống).</summary>
+        public string PointProgramName => _s.PointProgram.Length > 0 ? _s.PointProgram : _program;
         public bool HasControl => _connected && _hasControl;
 
         // ---------- Quyền điều khiển ----------
@@ -278,7 +282,6 @@ namespace Communication.Robot.Mitsubishi
         public async Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default)
         {
             if (!_connected) throw new InvalidOperationException("Robot chưa kết nối.");
-            RequireProgram();
             RequireControl();
 
             await _lock.WaitAsync(ct).ConfigureAwait(false);
@@ -403,8 +406,6 @@ namespace Communication.Robot.Mitsubishi
         {
             if (!_connected) return RobotPointReply.Fail("Robot chưa kết nối.");
             if (!RobotPoint.IsValidName(name)) return RobotPointReply.Fail($"Tên điểm '{name}' không hợp lệ.");
-            if (string.IsNullOrWhiteSpace(_s.PointProgram))
-                return RobotPointReply.Fail("Chưa nhập 'Chương trình chứa điểm' trong cấu hình robot.");
 
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -427,17 +428,15 @@ namespace Communication.Robot.Mitsubishi
         {
             if (!_connected) return RobotReply.Fail("Robot chưa kết nối, không ghi điểm.");
             if (!RobotPoint.IsValidName(name)) return RobotReply.Fail($"Tên điểm '{name}' không hợp lệ.");
-            if (string.IsNullOrWhiteSpace(_s.PointProgram))
-                return RobotReply.Fail("Chưa nhập 'Chương trình chứa điểm' trong cấu hình robot, không ghi điểm.");
 
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 string value = point.ToMelfa();
-                string note = "";
+                string note = "", program = "";
                 await Task.Run(() =>
                 {
-                    EditSession(() => Lib.ProgramSetVariable(name, value), save: true);
+                    program = EditSession(() => Lib.ProgramSetVariable(name, value), save: true);
 
                     // Đọc lại từ bộ điều khiển để chắc giá trị đã đổi (không tin vào việc lệnh không báo lỗi)
                     RobotPoint back = default;
@@ -447,10 +446,10 @@ namespace Communication.Robot.Mitsubishi
                             $"Đã gửi lệnh ghi nhưng đọc lại {name} vẫn là {back.ToMelfa()} (cần {value}). Bộ điều khiển chưa nhận giá trị mới.");
 
                     // Chương trình đang nạp ở slot chạy vẫn là bản cũ: nạp lại để robot dùng giá trị mới
-                    try { Lib.LoadProgram(_s.PointProgram); note = "; đã nạp lại chương trình vào slot 1"; }
+                    try { Lib.LoadProgram(program); note = "; đã nạp lại chương trình vào slot 1"; }
                     catch (Exception ex) { note = $"; CHƯA nạp lại được chương trình vào slot chạy ({ex.Message})"; }
                 }, ct).ConfigureAwait(false);
-                return RobotReply.Ok($"{_s.PointProgram}: {name}={value}, đọc lại khớp{note}");
+                return RobotReply.Ok($"{program}: {name}={value}, đọc lại khớp{note}");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -464,18 +463,37 @@ namespace Communication.Robot.Mitsubishi
                && Math.Abs(a.A - b.A) < 0.01 && Math.Abs(a.B - b.B) < 0.01 && Math.Abs(a.C - b.C) < 0.01
                && a.Flag1 == b.Flag1;
 
-        private void RequireProgram()
+        private static readonly Regex ProgramName = new(@"^[A-Za-z0-9_\-]{1,32}$", RegexOptions.Compiled);
+
+        /// <summary>
+        /// Chương trình chứa điểm: ô cấu hình nếu có nhập; trống thì đọc tên chương trình đang nạp ở slot 1 (PRGRD).
+        /// Slot 1 chưa nạp chương trình hoặc tên lạ thì báo lỗi. Gọi khi đang giữ khóa lệnh.
+        /// </summary>
+        private string ResolveProgram()
         {
-            if (string.IsNullOrWhiteSpace(_s.PointProgram))
-                throw new InvalidOperationException("Chưa nhập 'Chương trình chứa điểm' trong cấu hình robot (tên chương trình có các điểm P1, P2...).");
+            if (_s.PointProgram.Length > 0) return _s.PointProgram;
+
+            string raw = RawCommand("PRGRD").Trim();
+            if (raw.Length == 0)
+                throw new InvalidOperationException(
+                    "Ô 'Chương trình chứa điểm' để trống và slot 1 chưa nạp chương trình nào. Nhập tên chương trình trong cấu hình robot hoặc nạp chương trình vào slot 1.");
+            if (!ProgramName.IsMatch(raw))
+                throw new InvalidOperationException(
+                    $"Ô 'Chương trình chứa điểm' để trống, đọc tên chương trình ở slot 1 được \"{Shorten(raw)}\" nhưng không dùng được. Nhập tên chương trình trong cấu hình robot.");
+            _program = raw;
+            return raw;
         }
 
-        /// <summary>Mở chương trình ở slot soạn thảo, chạy việc, rồi lưu (save=true) hoặc đóng bỏ thay đổi. Luôn đóng chương trình.</summary>
-        private void EditSession(Action work, bool save)
+        /// <summary>
+        /// Mở chương trình chứa điểm ở slot soạn thảo, chạy việc, rồi lưu (save=true) hoặc đóng bỏ thay đổi. Luôn đóng chương trình.
+        /// Trả tên chương trình đã dùng.
+        /// </summary>
+        private string EditSession(Action work, bool save)
         {
             RequireControl();
             var robot = Lib;
-            robot.ProgramOpen(_s.PointProgram);
+            string program = ResolveProgram();
+            robot.ProgramOpen(program);
             bool done = false;
             try
             {
@@ -486,6 +504,7 @@ namespace Communication.Robot.Mitsubishi
             {
                 if (!done) { try { robot.ProgramNew(); } catch { } }   // đóng, bỏ thay đổi
             }
+            return program;
         }
 
         private static string Shorten(string? text)

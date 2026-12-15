@@ -97,6 +97,10 @@ namespace UI.Devices
             SelectedEntry = newEntry;
         }
 
+        /// <summary>Tên chương trình chứa điểm để hiện: robot báo (ô cấu hình hoặc slot 1), chưa biết thì ghi rõ.</summary>
+        private static string ProgramText(IRobotDriver robot)
+            => robot.PointProgramName.Length > 0 ? robot.PointProgramName : "(đang nạp ở slot 1)";
+
         /// <summary>Điểm đã đọc trong danh sách theo tên (không phân biệt hoa thường), hoặc null.</summary>
         private RobotPointEntry? CachedEntry(string name)
             => _allPoints.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -153,7 +157,7 @@ namespace UI.Devices
             }
 
             string msg =
-                $"Ghi điểm {entry.Name} vào chương trình {Config.GetString("PointProgram").Trim()}:\n\n" +
+                $"Ghi điểm {entry.Name} vào chương trình {ProgramText(robot)}:\n\n" +
                 $"Cũ:  {old}\nMới: {next}\n\n" +
                 string.Create(CultureInfo.InvariantCulture,
                     $"Lệch: dX {dx:0.###}  dY {dy:0.###}  dZ {dz:0.###} mm (cách {dist:0.##} mm)\n      dA {da:0.###}  dB {db:0.###}  dC {dc:0.###} °\n") +
@@ -480,8 +484,8 @@ namespace UI.Devices
 
                 int joints = list.Count(e => e.Kind == 'J');
                 Message = list.Count == 0
-                    ? $"Chương trình {Config.GetString("PointProgram").Trim()} không có điểm nào"
-                    : $"Đọc được {list.Count} điểm ({list.Count - joints} điểm P, {joints} điểm J). Chọn điểm để xem / sửa.";
+                    ? $"Chương trình {ProgramText(robot)} không có điểm nào"
+                    : $"Chương trình {ProgramText(robot)}: đọc được {list.Count} điểm ({list.Count - joints} điểm P, {joints} điểm J). Chọn điểm để xem / sửa.";
             }
             catch (Exception ex)
             {

@@ -21,6 +21,7 @@ namespace Communication.Robot
         public string Description => _inner.Description;
         public bool HasControl => _inner.HasControl;
         public RobotPointSettings PointSettings => _inner.PointSettings;
+        public string PointProgramName => _inner.PointProgramName;
 
         public Task ConnectAsync(CancellationToken ct = default) => _inner.ConnectAsync(ct);
         public void Disconnect() => _inner.Disconnect();

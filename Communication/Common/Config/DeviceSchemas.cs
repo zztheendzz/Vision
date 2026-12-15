@@ -240,7 +240,7 @@ namespace Communication.Common.Config
 Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourcePlace,
     new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù"),
                     Txt("PointProgram", "Chương trình chứa điểm", "", "Độ bù",
-                        "Tên chương trình robot có các điểm P1, P2... (đọc/ghi điểm qua chương trình này; không được đang chạy)"),
+                        "Tên chương trình robot chứa các điểm (đọc/ghi điểm qua chương trình này; không được đang chạy). Để trống = dùng chương trình đang nạp ở slot 1"),
 
 
                     Choice("RzAxis", "Trục xoay Rz của điểm", "C", new[] { "A", "B", "C" }, "Độ bù"),

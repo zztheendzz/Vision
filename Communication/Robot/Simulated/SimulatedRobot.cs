@@ -32,6 +32,7 @@ namespace Communication.Robot.Simulated
         { _maxMoveMm = d.GetDouble("MaxMoveMm", 300) };
 
         public RobotPointSettings PointSettings { get; }
+        public string PointProgramName => "SIM";
         public bool HasControl { get; private set; }
         public bool ServoOn { get; private set; }
         private RobotPoint _position = new(300, 0, 200, 180, 0, 0, 7, 0);
