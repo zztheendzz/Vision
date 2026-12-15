@@ -170,6 +170,7 @@ namespace UI.Run
         private HDrawingObject? _drawing;         // hình ROI đang đặt trên cửa sổ
         private RoiGeometry? _shownRoi;            // hình học của nó (cập nhật ngay khi người dùng kéo)
         private int _shownWidth, _shownHeight;     // cỡ ảnh đang hiển thị: cùng cỡ thì giữ nguyên mức zoom
+        private bool _fitted;                      // đang "vừa khung" (chưa zoom / kéo): khung đổi cỡ thì vừa lại
         private HDrawingObject? _eraseDrawing;     // hình vùng xóa đang đặt (chưa xác nhận)
         private ShapeEraseAreas.Area? _eraseDraft; // hình học của nó, cập nhật khi kéo (dựng lại được sau khi vẽ lại ảnh)
 
@@ -183,7 +184,10 @@ namespace UI.Run
         {
             if (_window != null) return;
 
-            _window = new HSmartWindowControlWPF();
+            _window = new HSmartWindowControlWPF
+            {
+                HKeepAspectRatio = true            // đổi cỡ khung xem: không kéo giãn ảnh
+            };
             _window.HInitWindow += (_, _) =>
             {
                 _ready = true;
@@ -193,6 +197,12 @@ namespace UI.Run
             _window.HMouseMove += (_, e) => BrushMove(e);
             _window.HMouseUp += (_, e) => BrushUp(e);
             _window.HMouseWheel += (_, e) => BrushWheel(e);
+            _window.HMouseWheel += (_, _) => _fitted = false;     // người dùng zoom / kéo ảnh: giữ nguyên, không tự vừa lại
+            _window.HMouseDown += (_, _) => _fitted = false;
+            _window.SizeChanged += (_, _) =>
+            {
+                if (_fitted && _shownWidth > 0) FitImage(_shownWidth, _shownHeight);
+            };
             ImageHost.Children.Add(_window);
         }
 
@@ -226,7 +236,7 @@ namespace UI.Run
                 display.Image.GetImageSize(out int width, out int height);
                 if (width != _shownWidth || height != _shownHeight)
                 {
-                    _window.SetFullImagePart(display.Image);     // ảnh mới khác cỡ: vừa khung
+                    FitImage(width, height);                     // ảnh mới khác cỡ: vừa khung, giữ tỉ lệ
                     _shownWidth = width;
                     _shownHeight = height;
                 }
@@ -721,10 +731,32 @@ namespace UI.Run
             }
         }
 
+        /// <summary>
+        /// Cho cả ảnh vừa khung xem mà GIỮ ĐÚNG TỈ LỆ (không méo): vùng hiển thị có cùng tỉ lệ với khung,
+        /// ảnh nằm giữa, phần thừa để trống. SetFullImagePart đặt vùng đúng bằng cỡ ảnh nên khi khung khác tỉ lệ
+        /// với ảnh (vd khung dẹt, ảnh 4:3) thì ảnh bị kéo giãn.
+        /// </summary>
+        private void FitImage(int width, int height)
+        {
+            if (_window == null || width <= 0 || height <= 0) return;
+            _fitted = true;
+            double boxW = _window.ActualWidth, boxH = _window.ActualHeight;
+            if (boxW < 1 || boxH < 1)
+            {
+                _window.HImagePart = new Rect(0, 0, width, height);    // khung chưa có cỡ: tạm vừa ảnh
+                return;
+            }
+
+            double scale = Math.Max(width / boxW, height / boxH);      // số điểm ảnh trên 1 điểm màn hình
+            double partW = boxW * scale, partH = boxH * scale;
+            _window.HImagePart = new Rect((width - partW) / 2, (height - partH) / 2, partW, partH);
+        }
+
         private void FitButton_Click(object sender, RoutedEventArgs e)
         {
             if (_window == null || Display?.Image == null) return;
-            _window.SetFullImagePart(Display.Image);
+            Display.Image.GetImageSize(out int width, out int height);
+            FitImage(width, height);
             Render();
         }
     }
