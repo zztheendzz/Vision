@@ -239,8 +239,6 @@ namespace Communication.Common.Config
                         "Tắt là an toàn: chương trình không tự bật servo robot. Bật ô này cũng chiếm quyền điều khiển")),
 Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourcePlace,
     new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù"),
-                    Txt("TargetPoint", "Điểm cần bù", "P1", "Độ bù",
-                        "Điểm đang chọn khi đọc / dạy điểm trong màn hình điều khiển robot (đọc danh sách ở nút 'Đọc danh sách điểm')"),
                     Txt("PointProgram", "Chương trình chứa điểm", "", "Độ bù",
                         "Tên chương trình robot có các điểm P1, P2... (đọc/ghi điểm qua chương trình này; không được đang chạy)"),
 

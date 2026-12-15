@@ -172,7 +172,7 @@
                                Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
 
 
-            <!-- Điểm: đọc tất cả điểm của chương trình, chọn điểm cần bù, sửa và ghi điểm -->
+            <!-- Điểm: đọc tất cả điểm của chương trình, sửa và ghi điểm -->
             <TextBlock Text="Điểm trong chương trình" FontWeight="SemiBold" Margin="0,18,0,6"
                                Foreground="{StaticResource VsAccentBrush}" />
             <WrapPanel>
@@ -236,7 +236,7 @@
                                 IsEnabled="{Binding IsConnected}" Command="{Binding WriteEditedPointCommand}"
                                 ToolTip="Hỏi xác nhận (cũ / mới / độ lệch), ghi điểm, đọc lại kiểm tra rồi nạp lại chương trình" />
             </WrapPanel>
-            <TextBlock Text="Điểm chọn ở đây cũng là 'Điểm cần bù' ở tab Thông số. Ghi điểm cần chiếm quyền, chương trình không được đang chạy; ghi xong chương trình được nạp lại (về dòng đầu). Điểm khớp (J) chỉ xem."
+            <TextBlock Text="Ghi điểm cần chiếm quyền, chương trình không được đang chạy; ghi xong chương trình được nạp lại (về dòng đầu). Điểm khớp (J) chỉ xem."
                                TextWrapping="Wrap" Foreground="{StaticResource VsMutedBrush}" FontSize="11" Margin="2,4,0,0" />
         </StackPanel>
     </ScrollViewer>

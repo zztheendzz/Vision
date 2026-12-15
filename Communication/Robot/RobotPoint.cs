@@ -9,8 +9,8 @@ namespace Communication.Robot
 
 
 
-    /// <summary>Cấu hình điểm của robot (lấy từ ô cấu hình thiết bị).</summary>
-    public sealed record RobotPointSettings(string TargetPoint,  char RzAxis);
+    /// <summary>Cấu hình điểm của robot (lấy từ ô cấu hình thiết bị): trục xoay Rz của điểm.</summary>
+    public sealed record RobotPointSettings(char RzAxis);
 
     /// <summary>Điểm vị trí kiểu MELFA: (X,Y,Z,A,B,C)(cờ1,cờ2). X,Y,Z theo mm; A,B,C theo độ.</summary>
     public readonly record struct RobotPoint(double X, double Y, double Z, double A, double B, double C, int Flag1, int Flag2)

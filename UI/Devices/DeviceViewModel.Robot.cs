@@ -22,7 +22,7 @@ namespace UI.Devices
     /// <summary>Phần robot của DeviceViewModel: danh sách điểm, quyền điều khiển giữa PLC và app, nhích.</summary>
     public partial class DeviceViewModel
     {
-        // ---------- Robot: danh sách điểm, chọn điểm cần bù ----------
+        // ---------- Robot: danh sách điểm, điểm đang chọn ----------
 
         [ObservableProperty] private string? _selectedPoint;
 
@@ -53,7 +53,7 @@ namespace UI.Devices
 
         partial void OnSelectedEntryChanged(RobotPointEntry? value)
         {
-            if (value != null) SelectedPoint = value.Name;     // cũng là "Điểm cần bù" như trước
+            if (value != null) SelectedPoint = value.Name;
             LoadEditFromEntry(value);
             OnPropertyChanged(nameof(EditTitle));
             OnPropertyChanged(nameof(CanEditSelected));
@@ -167,13 +167,6 @@ namespace UI.Devices
 
             ReplaceEntry(entry, entry with { Point = next, Value = next.ToMelfa() });
             Message = "Đã ghi: " + write.Raw;
-        }
-
-        partial void OnSelectedPointChanged(string? value)
-        {
-            if (string.IsNullOrEmpty(value)) return;
-            var field = Fields.FirstOrDefault(f => f.Def.Key == "TargetPoint");
-            if (field != null) field.Text = value;          // ghi vào cấu hình + đánh dấu đã sửa
         }
 
         private bool TryGetRobot(out IRobotDriver robot)
@@ -477,13 +470,12 @@ namespace UI.Devices
             try
             {
                 var list = await robot.ListPointsAsync();
+                string current = SelectedPoint ?? "";      // giữ điểm đang chọn nếu vẫn còn trong danh sách
                 _allPoints.Clear();
                 _allPoints.AddRange(list);
                 SelectedEntry = null;
                 ApplyPointFilter();
 
-                // Giữ điểm đã chọn trước đó nếu vẫn còn trong danh sách
-                string current = Config.GetString("TargetPoint");
                 SelectedEntry = VisiblePoints.FirstOrDefault(e => string.Equals(e.Name, current, StringComparison.OrdinalIgnoreCase));
 
                 int joints = list.Count(e => e.Kind == 'J');
@@ -502,7 +494,7 @@ namespace UI.Devices
         private async Task WritePointBackAsync()
         {
             if (!TryGetRobot(out var robot)) return;
-            string name = (SelectedPoint ?? Config.GetString("TargetPoint")).Trim();
+            string name = (SelectedPoint ?? "").Trim();
             if (name.Length == 0) { Message = "Chọn một điểm trước"; return; }
 
             var read = await robot.ReadPointAsync(name);
@@ -518,7 +510,7 @@ namespace UI.Devices
         private async Task ShowPointAsync()
         {
             if (!TryGetRobot(out var robot)) return;
-            string name = SelectedPoint ?? Config.GetString("TargetPoint");
+            string name = SelectedPoint ?? "";
             if (string.IsNullOrWhiteSpace(name)) { Message = "Chọn một điểm trước"; return; }
 
             var reply = await robot.ReadPointAsync(name.Trim());

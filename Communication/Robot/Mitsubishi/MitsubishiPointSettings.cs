@@ -11,15 +11,8 @@ namespace Communication.Robot.Mitsubishi
     {
         public static RobotPointSettings Read(DeviceConfig d)
         {
-
-            string target = d.GetString("TargetPoint").Trim();
-
             string axis = d.GetString("RzAxis").Trim().ToUpperInvariant();
-            string host = d.GetString("PacketHost").Trim();
-
-            return new RobotPointSettings(
-                target,
-                axis is "A" or "B" ? axis[0] : 'C');
+            return new RobotPointSettings(axis is "A" or "B" ? axis[0] : 'C');
         }
     }
 }

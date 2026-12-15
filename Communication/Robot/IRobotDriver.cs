@@ -49,7 +49,7 @@ namespace Communication.Robot
         /// <summary>Vị trí hiện tại của robot dạng chữ (để hiện lên màn hình).</summary>
         Task<string> GetPositionTextAsync(CancellationToken ct = default);
 
-        /// <summary>Cấu hình điểm: chế độ gửi, điểm cần bù, biến điểm trung gian, trục xoay Rz.</summary>
+        /// <summary>Cấu hình điểm: trục xoay Rz.</summary>
         RobotPointSettings PointSettings { get; }
 
         /// <summary>Kiểm tra độ bù theo giới hạn an toàn. Trả về lỗi, hoặc null nếu hợp lệ.</summary>
