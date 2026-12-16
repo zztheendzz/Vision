@@ -283,6 +283,46 @@ namespace UI.Devices
             };
             _timer.Start();
             SyncFixtureListener();
+
+            // Mở app: cửa sổ hiện xong (lúc rảnh) thì tự kết nối các thiết bị đang Bật
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => _ = AutoConnectOnStartAsync()));
+        }
+
+        /// <summary>Thứ tự tự kết nối khi mở app: PLC trước (thiết bị khác dùng PLC nguồn), rồi camera, máy quét, robot, khuôn.</summary>
+        private static readonly DeviceType[] StartOrder = { DeviceType.PLC, DeviceType.Camera, DeviceType.Scanner, DeviceType.Robot, DeviceType.Fixture };
+
+        /// <summary>
+        /// Mở app: kết nối mọi thiết bị đang Bật, có đường kết nối, loại có tick "Tự kết nối khi mở app" (mặc định có).
+        /// Từng nhóm theo StartOrder, trong nhóm nối song song. Thiết bị chưa nối được thì cơ chế tự nối lại thử tiếp.
+        /// Robot chỉ kết nối: không chiếm quyền, không bật servo.
+        /// </summary>
+        public async Task AutoConnectOnStartAsync()
+        {
+            try
+            {
+                var targets = Devices
+                    .Where(d => d.Config.Type != DeviceType.PC && d.Config.Enabled && d.CanConnect && !d.IsConnected
+                                && !string.Equals(_catalog.GetGroupValueOrDefault(d.Config.Type, DeviceSchemas.KeyAutoConnect), "false", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (targets.Count == 0) return;
+
+                StatusMessage = $"Đang tự kết nối {targets.Count} thiết bị...";
+                foreach (var group in targets
+                             .GroupBy(d => Array.IndexOf(StartOrder, d.Config.Type) is int i and >= 0 ? i : StartOrder.Length)
+                             .OrderBy(g => g.Key))
+                {
+                    await Task.WhenAll(group.Select(d => d.ConnectCommand.ExecuteAsync(null)));
+                }
+
+                var failed = targets.Where(d => !d.IsConnected).ToList();
+                StatusMessage = failed.Count == 0
+                    ? $"Đã tự kết nối {targets.Count} thiết bị"
+                    : $"Tự kết nối: được {targets.Count - failed.Count}/{targets.Count}; chưa được: {string.Join(", ", failed.Select(d => d.Name))} (đang tự thử lại)";
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = "Tự kết nối khi mở app lỗi: " + ex.Message;
+            }
         }
 
         // ---------- Thêm / xóa (gọi từ DeviceTypeViewModel) ----------

@@ -184,6 +184,10 @@ namespace UI.Devices
                 return;
             }
 
+            // Đã muốn nối (mở app tự nối / bấm Kết nối / tự nối lại): không được thì cơ chế tự nối lại thử tiếp, không cần bấm lại.
+            // Chỉ thôi khi bấm Ngắt hoặc bỏ tick Bật.
+            _wantConnected = true;
+            _lastAttempt = DateTime.Now;
             try
             {
                 Message = "Đang kết nối...";
@@ -192,18 +196,19 @@ namespace UI.Devices
                 if (description == null)
                 {
                     IsConnected = false;
+                    _wantConnected = false;                  // không có gì để nối: thử lại cũng vô ích
                     Message = "Thiết bị này không có gì để nối (thông số chưa đủ)";
                     return;
                 }
 
                 IsConnected = _owner.Manager.IsConnected(Id);
-                Message = IsConnected ? $"Kết nối thành công ({description})" : "Không kết nối được";
-                if (IsConnected) { _wantConnected = true; AttachCamera(); }
+                Message = IsConnected ? $"Kết nối thành công ({description})" : "Không kết nối được, sẽ tự thử lại";
+                if (IsConnected) AttachCamera();
             }
             catch (Exception ex)
             {
                 IsConnected = false;
-                Message = "Lỗi: " + ex.Message;
+                Message = "Lỗi: " + ex.Message + " (sẽ tự thử lại)";
             }
         }
 
@@ -241,14 +246,15 @@ namespace UI.Devices
 
         // ---------- Tự nối lại ----------
 
-        /// <summary>Thiết bị đã nối thành công và người dùng chưa bấm Ngắt: mất kết nối thì tự nối lại.</summary>
+        /// <summary>Đã yêu cầu nối (mở app / bấm Kết nối) và chưa bấm Ngắt: chưa nối được hoặc mất kết nối thì tự nối lại.</summary>
         private bool _wantConnected;
         private DateTime _lostAt = DateTime.MinValue;
         private DateTime _lastAttempt = DateTime.MinValue;
         private bool _reconnecting;
 
         /// <summary>
-        /// Gọi định kỳ: thiết bị mất kết nối quá "Tự nối lại sau" giây thì thử nối lại; chưa được thì thử tiếp sau cùng khoảng đó.
+        /// Gọi định kỳ: thiết bị mất kết nối (hoặc lần nối trước không được) quá "Tự nối lại sau" giây thì thử nối lại;
+        /// chưa được thì thử tiếp sau cùng khoảng đó.
         /// </summary>
         public async Task AutoReconnectAsync()
         {

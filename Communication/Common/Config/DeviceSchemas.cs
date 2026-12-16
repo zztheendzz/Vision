@@ -72,7 +72,13 @@ namespace Communication.Common.Config
         public const string KeyReconnectSec = "ReconnectSec";
         private static FieldDef ReconnectField(int seconds = 5)
             => Int(KeyReconnectSec, "Tự nối lại sau (giây, 0 = tắt)", seconds, 0, 3600, "Chung",
-                   "Thiết bị đang nối mà mất kết nối thì sau chừng này giây tự nối lại, lặp lại tới khi nối được. Thiết bị tự bấm Ngắt kết nối thì không tự nối.");
+                   "Thiết bị mất kết nối, hoặc kết nối (lúc mở app / bấm Kết nối) không được, thì sau chừng này giây tự thử lại, lặp lại tới khi nối được. Bấm Ngắt kết nối hoặc bỏ tick Bật thì không tự nối.");
+
+        /// <summary>Ô chung cho mọi loại thiết bị: mở app thì tự kết nối các thiết bị đang Bật.</summary>
+        public const string KeyAutoConnect = "AutoConnectOnStart";
+        private static FieldDef AutoConnectField()
+            => new(KeyAutoConnect, "Tự kết nối khi mở app", FieldKind.Bool, "true", "Chung",
+                   Hint: "Mở app thì tự kết nối mọi thiết bị loại này đang Bật (thứ tự PLC → camera → máy quét → robot → khuôn). Không được thì tự thử lại theo 'Tự nối lại sau'. Robot chỉ kết nối, không chiếm quyền, không bật servo.");
 
         private static FieldDef Int(string key, string label, int def, double min, double max, string section = "", string hint = "")
             => new(key, label, FieldKind.Integer, def.ToString(), section, Min: min, Max: max, Hint: hint);
@@ -147,7 +153,7 @@ namespace Communication.Common.Config
             {
                 Type = DeviceType.Camera, DisplayName = "Camera", NamePrefix = "Camera",
                 HasPlcSource = true, DefaultEnabled = false,
-                GroupFields = new[] { ReconnectField() },
+                GroupFields = new[] { ReconnectField(), AutoConnectField() },
                 DeviceFields = new[]
                 {
                     Choice("Protocol", "Giao thức truyền thông", GigE, new[] { GigE, Simulated }, "Kết nối"),
@@ -175,6 +181,7 @@ namespace Communication.Common.Config
                 GroupFields = new[]
                 {
                     ReconnectField(),
+                    AutoConnectField(),
                     Choice(KeyMode, "Chế độ", Simulated, new[] { Simulated, "TCP Client", "Serial" }, "Chung"),
                     Term(KeyTx, "Ký tự kết thúc TX"),
                     Term(KeyRx, "Ký tự kết thúc RX"),
@@ -194,7 +201,7 @@ namespace Communication.Common.Config
                 // PLC Mitsubishi qua HslCommunication (giao thức MC)
                 Type = DeviceType.PLC, DisplayName = "PLC", NamePrefix = "PLC",
                 HasPlcSource = false, DefaultEnabled = true,
-                GroupFields = new[] { ReconnectField() },
+                GroupFields = new[] { ReconnectField(), AutoConnectField() },
                 DeviceFields = new[]
                 {
 #if MX_COMPONENT
@@ -229,7 +236,7 @@ namespace Communication.Common.Config
                 // Robot Mitsubishi MELFA qua Melfa.Robot (R-protocol)
                 Type = DeviceType.Robot, DisplayName = "Robot", NamePrefix = "Robot",
                 HasPlcSource = true, DefaultEnabled = true,
-                GroupFields = new[] { ReconnectField() },
+                GroupFields = new[] { ReconnectField(), AutoConnectField() },
                 DeviceFields = new[]
                 {
                     Choice(KeyMode, "Chế độ", Mitsubishi, new[] { Mitsubishi, Simulated }, "Kết nối"),
@@ -261,6 +268,7 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                 GroupFields = new[]
                 {
                     ReconnectField(),
+                    AutoConnectField(),
                     Choice(KeyMode, "Chế độ", "TCP Split", new[] { Simulated, "TCP", "TCP Split" }, "Chung"),
                     Choice("OpenKind", "Kiểu mở khuôn test", "Mở ngay", new[] { "Mở ngay", "Mở sau khi có kết quả" }, "Chung"),
                     Bool("OnlyFail", "Only Fail", false, "Chung"),
