@@ -62,18 +62,25 @@ namespace Machine.Cycle
             if (!s.WantPlace && !s.WantPick)
                 return new DispatchResult(false, true, $"Đang chọn '{DeviceSchemas.PlcSourceNone}': không ghi độ bù xuống PLC.");
 
-            // 3. Mỗi tool đã chọn phải có đúng một node trong đồ thị
+            // 3. Chỉ xét node trên NHÁNH ĐANG CHẠY (bảng FOV chọn nhánh / camera). Mỗi tool đã chọn:
+            //    0 node trên nhánh (vd nhánh chỉ đọc QR) → không ghi độ bù của tool đó, không lỗi
+            //    (riêng cả đồ thị không có node nào thì vẫn báo lỗi cấu hình); 1 node → ghi; từ 2 node → lỗi.
             VisionNode? placeNode = null, pickNode = null;
-            if (s.WantPlace && !TryFindSingle(graph, PlaceToolId, out placeNode, out string? e1))
+            if (s.WantPlace && !TryFindOnBranch(graph, run, PlaceToolId, out placeNode, out string? e1))
                 return new DispatchResult(false, false, e1!);
-            if (s.WantPick && !TryFindSingle(graph, PickToolId, out pickNode, out string? e2))
+            if (s.WantPick && !TryFindOnBranch(graph, run, PickToolId, out pickNode, out string? e2))
                 return new DispatchResult(false, false, e2!);
+            bool doPlace = s.WantPlace && placeNode != null;
+            bool doPick = s.WantPick && pickNode != null;
+            if (!doPlace && !doPick)
+                return new DispatchResult(false, true, "Nhánh đang chạy không có node Place / Pick (vd chỉ đọc QR): không ghi độ bù.");
 
-            // 4. Lấy độ bù. Không thấy vật hoặc thiếu kết quả: không ghi, NG do PLC báo
-            bool anyNoResult = graph.Nodes.Any(n => run.Nodes.TryGetValue(n.Id, out var r) && r.Result?.Status == ResultStatus.NoResult);
+            // 4. Lấy độ bù. Không thấy vật hoặc thiếu kết quả (trên nhánh đang chạy): không ghi, NG do PLC báo
+            bool anyNoResult = graph.Nodes.Any(n => run.Nodes.TryGetValue(n.Id, out var r) && !r.OffBranch
+                                                    && r.Result?.Status == ResultStatus.NoResult);
             RobotOffset placeOffset = default, pickOffset = default;
-            bool havePlace = !s.WantPlace || TryGetOffset(run, placeNode!, "Correction", out placeOffset);
-            bool havePick = !s.WantPick || TryGetOffset(run, pickNode!, "Offset", out pickOffset);
+            bool havePlace = !doPlace || TryGetOffset(run, placeNode!, "Correction", out placeOffset);
+            bool havePick = !doPick || TryGetOffset(run, pickNode!, "Offset", out pickOffset);
             if (anyNoResult || !havePlace || !havePick)
                 return new DispatchResult(false, true,
                     "Không có độ bù (không thấy vật hoặc thiếu kết quả của tool đã chọn): KHÔNG ghi thanh ghi Calib nào. NG do PLC báo bằng bit NG.");
@@ -89,10 +96,10 @@ namespace Machine.Cycle
 
             // 6. Danh sách nhóm cần ghi
             var jobs = new List<(string Name, string Prefix, RobotOffset Offset, string Note)>();
-            if (s.WantPlace)
+            if (doPlace)
                 jobs.Add(("đặt", PlcOffsetWriter.PlacePrefix, placeOffset,
                     ConventionNote("PlaceCompensation", ReadEnum(placeNode!, PlaceOffsetConvention.Additive), PlaceOffsetConvention.Additive)));
-            if (s.WantPick)
+            if (doPick)
                 jobs.Add(("gắp", PlcOffsetWriter.PickPrefix, pickOffset,
                     ConventionNote("PickCompensation", ReadEnum(pickNode!, OffsetConvention.AboutRobotOrigin), OffsetConvention.Additive)));
 
@@ -172,17 +179,28 @@ namespace Machine.Cycle
 
         // ================= HỖ TRỢ =================
 
-        private static bool TryFindSingle(VisionGraph graph, string toolId, out VisionNode? node, out string? error)
+        /// <summary>
+        /// Node của tool trên nhánh đang chạy (không bị bỏ qua vì khác nhánh / khác camera). true + node = null: nhánh không có
+        /// node này (không ghi, không lỗi). false: cả đồ thị không có node nào (lỗi cấu hình) hoặc nhánh có từ 2 node.
+        /// </summary>
+        private static bool TryFindOnBranch(VisionGraph graph, GraphRunResult run, string toolId, out VisionNode? node, out string? error)
         {
-            var nodes = graph.Nodes.Where(n => n.ToolName == toolId).ToList();
-            node = nodes.Count == 1 ? nodes[0] : null;
-            error = nodes.Count switch
+            node = null;
+            error = null;
+            var all = graph.Nodes.Where(n => n.ToolName == toolId).ToList();
+            if (all.Count == 0)
             {
-                0 => $"Đồ thị không có node {toolId}, nhưng cài đặt đang chọn ghi độ bù của tool này.",
-                1 => null,
-                _ => $"Có nhiều node {toolId}: chưa biết ghi cái nào. Giữ lại một node."
-            };
-            return nodes.Count == 1;
+                error = $"Đồ thị không có node {toolId}, nhưng cài đặt đang chọn ghi độ bù của tool này.";
+                return false;
+            }
+            var onBranch = all.Where(n => run.Nodes.TryGetValue(n.Id, out var r) && !r.OffBranch).ToList();
+            if (onBranch.Count > 1)
+            {
+                error = $"Nhánh đang chạy có {onBranch.Count} node {toolId}: chưa biết ghi cái nào. Mỗi nhánh giữ một node.";
+                return false;
+            }
+            node = onBranch.FirstOrDefault();
+            return true;
         }
 
         private static bool TryGetOffset(GraphRunResult run, VisionNode node, string port, out RobotOffset offset)

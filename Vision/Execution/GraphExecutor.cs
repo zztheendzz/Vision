@@ -78,7 +78,9 @@ namespace Vision.Execution
                         nr.OffBranch = true;
                         nr.Message = notOnPath.Contains(node.Id)
                             ? "Không nằm trên đường tới node đang chạy, bỏ qua"
-                            : $"Nhánh của camera khác (FOV {options.Fov} dùng camera '{options.ActiveCamera}')";
+                            : options.BranchStarts.Count > 0
+                                ? $"Không thuộc nhánh đã chọn cho FOV {options.Fov} (bảng FOV)"
+                                : $"Nhánh của camera khác (FOV {options.Fov} dùng camera '{options.ActiveCamera}')";
                         NodeFinished?.Invoke(node, nr);
                         continue;
                     }
@@ -174,6 +176,16 @@ namespace Vision.Execution
             IReadOnlyList<VisionNode> order, Dictionary<Guid, Dictionary<string, object?>> effective, RunOptions options)
         {
             var off = new HashSet<Guid>();
+
+            // Bảng FOV chọn node đầu nhánh: chỉ chạy các nhánh đó (và nguồn của chúng), không xét camera
+            if (options.BranchStarts.Count > 0)
+            {
+                var run = BranchSelection.NodesToRun(order, options.BranchStarts);
+                foreach (var node in order)
+                    if (!run.Contains(node.Id)) off.Add(node.Id);
+                return off;
+            }
+
             if (string.IsNullOrWhiteSpace(options.ActiveCamera)) return off;
 
             string active = options.ActiveCamera!.Trim();

@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:UI.Fov"
         mc:Ignorable="d"
-        Title="FovTableWindow" Height="450" Width="800">
+        Title="Bảng FOV" Height="640" Width="860">
 
 
     <Window.Resources>
@@ -42,7 +42,7 @@
 
     <DockPanel Margin="12">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource VsMutedBrush}"
-                   Text="PLC ghi số FOV vào thanh ghi FOV (mặc định D600) rồi bật bit chụp. Mỗi số FOV chỉ chụp camera của dòng đó và chỉ chạy nhánh bắt đầu từ node Camera Image của camera đó. File mẫu / hiệu chuẩn gán RIÊNG cho từng node (bảng dưới, theo FOV đang chọn): FOV có nhiều FindShape thì mỗi node một file. Node không có dòng ở đây dùng đường dẫn đặt trong node. Bảng trống: chạy như cũ." />
+                   Text="PLC ghi số FOV vào thanh ghi FOV (mặc định D600) rồi bật bit chụp. Mỗi số FOV chỉ chụp camera của dòng đó. Nhánh chạy: chọn node đầu nhánh (vd Select by ROI, Read Code) thì chỉ chạy các nhánh đó (cùng camera vẫn tách được); không chọn thì chạy mọi nhánh của camera đó. File mẫu / hiệu chuẩn gán RIÊNG cho từng node (bảng dưới, theo FOV đang chọn): FOV có nhiều FindShape thì mỗi node một file. Node không có dòng ở đây dùng đường dẫn đặt trong node. Bảng trống: chạy như cũ." />
 
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Content="+ Thêm FOV" Style="{StaticResource OutlineButton}" Command="{Binding AddCommand}" />
@@ -52,6 +52,29 @@
 
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap"
                    Foreground="{StaticResource VsMutedBrush}" />
+
+        <!-- Node đầu nhánh của FOV đang chọn -->
+        <DockPanel DockPanel.Dock="Bottom" Height="150" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBlock Text="Nhánh chạy (của FOV đang chọn)" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"
+                           ToolTip="Chạy node đầu nhánh, mọi node phía sau nó và các node phía trước cấp dữ liệu cho nó. Không chọn = mọi nhánh của camera" />
+                <Button Content="+ Thêm nhánh" Style="{StaticResource OutlineButton}" Command="{Binding AddBranchCommand}" />
+                <Button Content="Xóa nhánh chọn" Style="{StaticResource OutlineButton}" Command="{Binding RemoveBranchCommand}" />
+            </StackPanel>
+            <DataGrid ItemsSource="{Binding Selected.Branches}" SelectedItem="{Binding SelectedBranch, Mode=TwoWay}">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Node đầu nhánh" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <ComboBox Margin="0,1" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                          ItemsSource="{Binding DataContext.BranchChoices, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                          SelectedValue="{Binding NodeId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
 
         <!-- Đường dẫn riêng theo từng node của FOV đang chọn -->
         <DockPanel DockPanel.Dock="Bottom" Height="190" Margin="0,10,0,0">

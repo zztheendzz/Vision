@@ -22,6 +22,15 @@ namespace Machine.Fov
         public string CalibrationPath { get; set; } = "";
     }
 
+    /// <summary>Một node đầu nhánh của FOV: FOV chỉ chạy nhánh bắt đầu từ các node này (và nguồn dữ liệu của chúng).</summary>
+    public class FovBranch
+    {
+        public Guid NodeId { get; set; }
+
+        /// <summary>Nhãn để người dùng nhận ra node, chỉ để hiển thị.</summary>
+        public string Label { get; set; } = "";
+    }
+
     /// <summary>Một vùng chụp (FOV): PLC ghi số này vào thanh ghi FOV (vd D600), mỗi số gắn với một camera và đường dẫn riêng cho từng node.</summary>
     public class FovEntry
     {
@@ -33,6 +42,12 @@ namespace Machine.Fov
 
         /// <summary>File mẫu / hiệu chuẩn theo TỪNG node. Node không có dòng ở đây dùng đường dẫn đặt trong chính node.</summary>
         public System.Collections.ObjectModel.ObservableCollection<FovNodePath> Nodes { get; set; } = new();
+
+        /// <summary>
+        /// Node đầu nhánh (vd Select by ROI, Read Code). Có: chỉ chạy các nhánh này, tách được nhiều nhánh dùng chung camera.
+        /// Trống: chạy mọi nhánh của camera như cũ.
+        /// </summary>
+        public System.Collections.ObjectModel.ObservableCollection<FovBranch> Branches { get; set; } = new();
     }
 
     /// <summary>Bảng FOV lưu thành file JSON riêng (fov.json cạnh devices.json), không nằm trong recipe.</summary>
@@ -80,7 +95,9 @@ namespace Machine.Fov
                     Label = n.Label ?? "",
                     ModelPath = (n.ModelPath ?? "").Trim(),
                     CalibrationPath = (n.CalibrationPath ?? "").Trim()
-                }))
+                })),
+                Branches = new System.Collections.ObjectModel.ObservableCollection<FovBranch>(
+                    (e.Branches ?? new()).Select(b => new FovBranch { NodeId = b.NodeId, Label = b.Label ?? "" }))
             }).ToList();
 
             string? dir = Path.GetDirectoryName(FilePath);
@@ -105,6 +122,12 @@ namespace Machine.Fov
                 {
                     if (n.NodeId == Guid.Empty) return $"FOV {e.Fov}: có dòng chưa chọn node";
                     if (!nodes.Add(n.NodeId)) return $"FOV {e.Fov}: node '{n.Label}' bị khai báo hai lần";
+                }
+                var branches = new HashSet<Guid>();
+                foreach (var b in e.Branches ?? new())
+                {
+                    if (b.NodeId == Guid.Empty) return $"FOV {e.Fov}: có dòng nhánh chưa chọn node";
+                    if (!branches.Add(b.NodeId)) return $"FOV {e.Fov}: nhánh '{b.Label}' bị chọn hai lần";
                 }
             }
             return null;

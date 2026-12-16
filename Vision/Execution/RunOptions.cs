@@ -32,6 +32,12 @@ namespace Vision.Execution
         /// </summary>
         public string? ActiveCamera { get; set; }
 
+        /// <summary>
+        /// Node đầu nhánh của FOV (bảng FOV). Có phần tử: chỉ chạy các node đầu nhánh, node phía sau chúng và node phía trước
+        /// (nguồn dữ liệu); mọi node khác bị bỏ qua, kể cả cùng camera. Rỗng = chọn nhánh theo ActiveCamera như cũ.
+        /// </summary>
+        public HashSet<Guid> BranchStarts { get; } = new();
+
         /// <summary>Tên camera đầu tiên: node Camera Image để trống tham số Camera lấy camera này.</summary>
         public string? FirstCamera { get; set; }
 

@@ -115,8 +115,18 @@ namespace Machine.Run
                 foreach (var n in entry.Nodes.Where(n => !present.Contains(n.NodeId)))
                     warnings.Add($"[FOV {entry.Fov} - CẢNH BÁO] Node '{n.Label}' trong bảng FOV không còn trong recipe này, bỏ qua dòng đó.");
 
+                // Node đầu nhánh: chỉ chạy các nhánh này (bỏ dòng có node không còn trong recipe)
+                foreach (var b in entry.Branches ?? new())
+                {
+                    if (present.Contains(b.NodeId)) options.BranchStarts.Add(b.NodeId);
+                    else warnings.Add($"[FOV {entry.Fov} - CẢNH BÁO] Nhánh '{b.Label}' trong bảng FOV không còn trong recipe này, bỏ qua dòng đó.");
+                }
+                if ((entry.Branches?.Count ?? 0) > 0 && options.BranchStarts.Count == 0)
+                    return new RunPlan(null, $"FOV {entry.Fov}: mọi nhánh chọn trong bảng FOV đều không còn trong recipe này", null, null, warnings);
+
                 onlyCamera = entry.Camera;
-                fovNote = $"[FOV {entry.Fov}] camera '{entry.Camera}', {entry.Nodes.Count} node có đường dẫn riêng";
+                fovNote = $"[FOV {entry.Fov}] camera '{entry.Camera}', {entry.Nodes.Count} node có đường dẫn riêng" +
+                          (options.BranchStarts.Count > 0 ? $", chạy {options.BranchStarts.Count} nhánh đã chọn" : ", chạy mọi nhánh của camera");
             }
 
             if (previewOnly)

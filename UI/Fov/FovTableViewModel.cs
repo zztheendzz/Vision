@@ -9,6 +9,7 @@ using System.Collections.ObjectModel;
 using System.Text;
 using System.Windows.Controls.Primitives;
 using UI.Common;
+using Vision.Execution;
 using Vision.Graph;
 using UI.Main;
 
@@ -20,6 +21,8 @@ namespace UI.Fov
         private static readonly HashSet<string> PathTools = new() { "FindShape", "PickCompensation", "PlaceCompensation", "PixelToRobot" };
 
         private readonly FovTable _table;
+        private readonly List<VisionNode> _graphNodes;
+        private readonly string? _firstCamera;
 
         public ObservableCollection<FovEntry> Rows { get; } = new();
         public IReadOnlyList<string> Cameras { get; }
@@ -27,14 +30,25 @@ namespace UI.Fov
         /// <summary>Node trong recipe hiện tại có dùng file mẫu / hiệu chuẩn, để gán đường dẫn riêng cho từng FOV.</summary>
         public IReadOnlyList<NodeChoice> NodeChoices { get; }
 
+        /// <summary>Mọi node trong recipe hiện tại (trừ Camera Image), để chọn làm node đầu nhánh của FOV.</summary>
+        public IReadOnlyList<NodeChoice> BranchChoices { get; }
+
         [ObservableProperty] private FovEntry? _selected;
         [ObservableProperty] private FovNodePath? _selectedNode;
+        [ObservableProperty] private FovBranch? _selectedBranch;
         [ObservableProperty] private string _statusMessage = "";
 
         public FovTableViewModel(FovTable table, DeviceManager devices, IEnumerable<VisionNode> graphNodes)
         {
             _table = table;
-            NodeChoices = graphNodes
+            _graphNodes = graphNodes.ToList();
+            _firstCamera = devices.CameraNames.FirstOrDefault();
+            BranchChoices = _graphNodes
+                .Where(n => n.ToolName != "CameraImage")
+                .OrderBy(n => n.Y).ThenBy(n => n.X)
+                .Select(n => new NodeChoice(n.Id, NodeLabel(n)))
+                .ToList();
+            NodeChoices = _graphNodes
                 .Where(n => PathTools.Contains(n.ToolName))
                 .OrderBy(n => n.ToolName).ThenBy(n => n.Y).ThenBy(n => n.X)
                 .Select(n => new NodeChoice(n.Id, $"{n.ToolName} @ ({n.X:F0}, {n.Y:F0})"))
@@ -48,6 +62,11 @@ namespace UI.Fov
                     // Làm mới nhãn theo recipe hiện tại (nếu node còn)
                     string label = NodeChoices.FirstOrDefault(c => c.Id == n.NodeId)?.Label ?? n.Label + " (không còn trong recipe)";
                     row.Nodes.Add(new FovNodePath { NodeId = n.NodeId, Label = label, ModelPath = n.ModelPath, CalibrationPath = n.CalibrationPath });
+                }
+                foreach (var b in e.Branches ?? new())
+                {
+                    string label = BranchChoices.FirstOrDefault(c => c.Id == b.NodeId)?.Label ?? b.Label + " (không còn trong recipe)";
+                    row.Branches.Add(new FovBranch { NodeId = b.NodeId, Label = label });
                 }
                 Rows.Add(row);
             }
@@ -91,6 +110,73 @@ namespace UI.Fov
             if (Selected != null && SelectedNode != null) Selected.Nodes.Remove(SelectedNode);
         }
 
+        /// <summary>Nhãn node: mô tả (nếu có) + tên tool + vị trí trên đồ thị.</summary>
+        private static string NodeLabel(VisionNode n)
+        {
+            string desc = (n.Description ?? "").Trim();
+            return desc.Length > 0 ? $"{desc} – {n.ToolName} @ ({n.X:F0}, {n.Y:F0})" : $"{n.ToolName} @ ({n.X:F0}, {n.Y:F0})";
+        }
+
+        [RelayCommand]
+        private void AddBranch()
+        {
+            if (Selected == null) { StatusMessage = "Chọn một dòng FOV trước."; return; }
+            var free = BranchChoices.FirstOrDefault(c => Selected.Branches.All(b => b.NodeId != c.Id));
+            if (free == null) { StatusMessage = "Không còn node nào để chọn làm đầu nhánh."; return; }
+            var row = new FovBranch { NodeId = free.Id, Label = free.Label };
+            Selected.Branches.Add(row);
+            SelectedBranch = row;
+        }
+
+        [RelayCommand]
+        private void RemoveBranch()
+        {
+            if (Selected != null && SelectedBranch != null) Selected.Branches.Remove(SelectedBranch);
+        }
+
+        /// <summary>Đổi node đầu nhánh của một dòng: cập nhật nhãn.</summary>
+        public void RefreshBranchLabel(FovBranch row)
+        {
+            var c = BranchChoices.FirstOrDefault(x => x.Id == row.NodeId);
+            if (c != null) row.Label = c.Label;
+        }
+
+        /// <summary>
+        /// Cảnh báo (không chặn lưu): node có đường dẫn riêng nhưng không nằm trên nhánh FOV sẽ chạy (đường dẫn không bao giờ dùng),
+        /// và nhánh chọn nằm sau Camera Image của camera khác camera của FOV.
+        /// </summary>
+        private List<string> BranchWarnings()
+        {
+            var warnings = new List<string>();
+            var byId = _graphNodes.ToDictionary(n => n.Id);
+            foreach (var r in Rows.Where(r => r.Enabled && r.Branches.Count > 0))
+            {
+                var run = BranchSelection.NodesToRun(_graphNodes, r.Branches.Select(b => b.NodeId));
+                foreach (var n in r.Nodes.Where(n => byId.ContainsKey(n.NodeId) && !run.Contains(n.NodeId)))
+                    warnings.Add($"FOV {r.Fov}: node '{n.Label}' có đường dẫn riêng nhưng không nằm trên nhánh đã chọn (đường dẫn sẽ không dùng).");
+
+                foreach (var b in r.Branches.Where(b => byId.ContainsKey(b.NodeId)))
+                {
+                    var cams = BranchSelection.Upstream(byId[b.NodeId])
+                        .Append(b.NodeId)
+                        .Select(id => byId[id])
+                        .Where(n => n.ToolName == "CameraImage")
+                        .Select(n => CameraOf(n))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (cams.Count > 0 && !cams.Contains((r.Camera ?? "").Trim(), StringComparer.OrdinalIgnoreCase))
+                        warnings.Add($"FOV {r.Fov}: nhánh '{b.Label}' lấy ảnh camera '{string.Join(", ", cams)}' nhưng FOV chụp camera '{r.Camera}'.");
+                }
+            }
+            return warnings;
+        }
+
+        private string CameraOf(VisionNode cameraNode)
+        {
+            string name = cameraNode.Parameters.TryGetValue("Camera", out var v) ? (v as string ?? "").Trim() : "";
+            return name.Length > 0 ? name : _firstCamera ?? "";
+        }
+
         /// <summary>Đổi node của một dòng: cập nhật nhãn theo node mới.</summary>
         public void RefreshLabel(FovNodePath row)
         {
@@ -101,18 +187,28 @@ namespace UI.Fov
         [RelayCommand]
         private void Save()
         {
-            foreach (var r in Rows) foreach (var n in r.Nodes) RefreshLabel(n);
+            foreach (var r in Rows)
+            {
+                foreach (var n in r.Nodes) RefreshLabel(n);
+                foreach (var b in r.Branches) RefreshBranchLabel(b);
+            }
             string? error = FovTable.Validate(Rows);
             if (error != null) { StatusMessage = "Chưa lưu: " + error; return; }
             try
             {
                 _table.Save(Rows);
-                StatusMessage = $"Đã lưu {Rows.Count} FOV ({_table.FilePath}). Có hiệu lực từ lượt chạy kế tiếp.";
+                var warnings = BranchWarnings();
+                StatusMessage = $"Đã lưu {Rows.Count} FOV ({_table.FilePath}). Có hiệu lực từ lượt chạy kế tiếp." +
+                                (warnings.Count > 0 ? "\nCẢNH BÁO:\n" + string.Join("\n", warnings) : "");
             }
             catch (Exception ex) { StatusMessage = "Không lưu được: " + ex.Message; }
         }
     }
 
     /// <summary>Node để chọn trong bảng FOV.</summary>
-    public sealed record NodeChoice(Guid Id, string Label);
+    public sealed record NodeChoice(Guid Id, string Label)
+    {
+        /// <summary>Ô ComboBox đang đóng hiện chữ này (không hiện "NodeChoice { Id = ... }").</summary>
+        public override string ToString() => Label;
+    }
 }
