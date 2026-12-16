@@ -641,7 +641,7 @@
             </Border>
 
             <TextBlock Margin="2,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource VsMutedBrush}" FontSize="11"
-                       Text="{}{SS} = số khuôn (khuôn 1, khuôn 2...). {NN} = số slot trong khuôn (một khuôn có 1, 2, 3... ô để test hàng). {SLOTS} = danh sách slot bị lỗi. Các mẫu này dùng chung cho mọi khuôn." />
+                       Text="{}{SS} = số khuôn (khuôn 1, khuôn 2...). {NN} = số slot trong khuôn (một khuôn có 1, 2, 3... ô để test hàng). {SLOTS} = danh sách slot bị lỗi. {CODE} = mã QR (lệnh START, ví dụ START:{CODE}_{NN} → START:ABC123_01). Các mẫu này dùng chung cho mọi khuôn." />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

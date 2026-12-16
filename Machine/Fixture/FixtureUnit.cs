@@ -388,7 +388,8 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// Gửi "START:&lt;mã&gt;" một lần tới khuôn này rồi chờ START_OK / START_ERROR (thời gian chờ theo ô chung, mặc định 20 giây).
+        /// Gửi lệnh START một lần tới khuôn này rồi chờ START_OK / START_ERROR (thời gian chờ theo ô chung, mặc định 20 giây).
+        /// Chữ lệnh theo mẫu "START – lệnh gửi" ở bảng lệnh (mặc định START:{CODE}_{NN}); hiện khuôn 1 slot nên slot luôn = 1 (_01).
         /// Trả về null nếu khuôn trả START_OK, ngược lại là lý do lỗi. Không bao giờ gửi lại. Ném lỗi nếu chưa nối.
         /// </summary>
         public async Task<string?> SendStartAsync(string code)
@@ -396,7 +397,8 @@ namespace Machine.Fixture
             if (Transport is not { } transport)
                 throw new InvalidOperationException("chưa kết nối khuôn này");
 
-            string text = "START:" + code;
+            const int Slot = 1;                                  // khuôn 1 slot. Khuôn nhiều slot: cần biết slot nào (làm sau)
+            string text = Protocol.BuildStart(code, FixtureNo, Slot);
             int timeoutMs = ReplyTimeoutMs;
             var tcp = transport as TcpTransport;
             Log("GỬI", text + (tcp != null ? RawTrace.Visible(tcp.TxTerminator) : ""));

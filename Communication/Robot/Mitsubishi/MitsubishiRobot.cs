@@ -21,9 +21,9 @@ namespace Communication.Robot.Mitsubishi
     public sealed class MitsubishiRobot : IRobotDriver, IProbeable
     {
         public sealed record Settings(
-            string Ip, int Port, int RobotNo, string ClientName, bool EnableOnConnect,
+            string Ip, int Port, int RobotNo, string ClientName,
             string RejectTemplate, double MaxOffsetMm, double MaxOffsetDeg,
-            RobotPointSettings Points, string PointProgram = "", bool TakeControlOnConnect = false,
+            RobotPointSettings Points, string PointProgram = "",
             double MaxMoveMm = 300);
 
         private readonly Settings _s;
@@ -39,13 +39,11 @@ namespace Communication.Robot.Mitsubishi
             d.GetInt(DeviceSchemas.KeyPort, 10009),
             d.GetInt("RobotNo", 1),
             d.GetString("ClientName"),
-            d.GetBool("EnableOnConnect"),
             d.GetString("RejectCommand"),
             d.GetDouble("MaxOffsetMm", 50),
             d.GetDouble("MaxOffsetDeg", 30),
             MitsubishiPointSettings.Read(d),
             d.GetString("PointProgram").Trim(),
-            d.GetBool("TakeControl"),
             d.GetDouble("MaxMoveMm", 300)));
 
         public RobotPointSettings PointSettings => _s.Points;
@@ -200,7 +198,7 @@ namespace Communication.Robot.Mitsubishi
         {
             if (!_hasControl)
                 throw new InvalidOperationException(
-                    "Chưa có quyền điều khiển robot. Bấm 'Chiếm quyền' (hoặc tick 'Chiếm quyền điều khiển khi kết nối') trước khi đọc/ghi điểm.");
+                    "Chưa có quyền điều khiển robot. Bấm 'Chiếm quyền' trước khi đọc/ghi điểm.");
         }
 
         public bool IsConnected => _connected;
@@ -563,13 +561,8 @@ namespace Communication.Robot.Mitsubishi
             robot.Connect();
             ApplyIoTimeout(robot);            // thư viện đọc không có timeout: robot không trả lời là treo vô hạn
             robot.Open(string.IsNullOrWhiteSpace(_s.ClientName) ? "VisionApp" : _s.ClientName.Trim());
-            if (_s.TakeControlOnConnect || _s.EnableOnConnect)
-            {
-                robot.OperationEnabled = true;                   // chiếm quyền điều khiển
-                _hasControl = true;
-                if (_s.TakeControlOnConnect) StopAndResetCore(robot);   // thoát trạng thái RUN/Pause
-            }
-            if (_s.EnableOnConnect) robot.ServoOn = true;
+            // Kết nối KHÔNG BAO GIỜ tự chiếm quyền hay bật servo (kể cả tự nối lại): người dùng bấm Chiếm quyền / Bật servo
+            _hasControl = false;
             _robot = robot;
         }
 

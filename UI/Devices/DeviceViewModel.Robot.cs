@@ -1,19 +1,8 @@
-﻿using Communication.Camera;
-using Communication.Common;
-using Communication.Common.Config;
-using Communication.Common.Transport;
-using Communication.Fixtures;
-using Communication.Plc;
-using Communication.Robot;
+﻿using Communication.Robot;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using HalconDotNet;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using UI.Common;
-using UI.Run;
-using UI.Devices.Camera;
-using UI.Devices.Fixture;
 using Machine.Signals;
 
 

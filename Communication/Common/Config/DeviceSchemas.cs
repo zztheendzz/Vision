@@ -89,6 +89,9 @@ namespace Communication.Common.Config
             ("CloseAll",    "CLOSE ALL – đóng tất cả",   "CLOSE_ALL",        "CLOSE_ALL_OK",  "CLOSE_ALL_ERROR_{SLOTS}"),
             ("CheckSensor", "CHECKSENSOR – kiểm cảm biến", "CHECKSENSOR_{SS}", "YES_{SS}",      "NO_{SS}"),
             ("State",       "STATE – trạng thái slot",   "STATE_{SS}",       "",              ""),   // khuôn trả dòng kết quả slot (B_/P_/R_...), không phải OPENED/CLOSED
+            // START: {CODE} = mã QR, {NN} = số slot (khuôn 1 slot luôn 01), {SS} = số khuôn nếu cần.
+            // Trả lời không theo mẫu: dòng bắt đầu START, kết thúc _OK / _ERROR là nhận.
+            ("Start",       "START – bắt đầu test",      "START:{CODE}_{NN}", "",             ""),
         };
 
         /// <summary>Kết quả slot: khóa, tên, mẫu nhận về (null = không có), mã gửi PLC (null = không gửi).</summary>
@@ -104,7 +107,8 @@ namespace Communication.Common.Config
         };
 
         /// <summary>
-        /// Cài đặt chung của khuôn test về lệnh và kết quả. {SS} = số khuôn, {NN} = số slot trong khuôn, {SLOTS} = danh sách slot lỗi.
+        /// Cài đặt chung của khuôn test về lệnh và kết quả. {SS} = số khuôn, {NN} = số slot trong khuôn, {SLOTS} = danh sách slot lỗi,
+        /// {CODE} = mã QR (chỉ ở lệnh START).
         /// Khóa dạng "Cmd.Open.Send" và "Res.Pass.Pattern"; giao diện gom các khóa này thành hai bảng riêng.
         /// </summary>
         private static IEnumerable<FieldDef> FixtureProtocolFields()
@@ -233,10 +237,6 @@ namespace Communication.Common.Config
                     WhenMitsubishi(Int(KeyPort, "Cổng (đã đặt ở bộ điều khiển)", 10009, 1, 65535, "Kết nối")),
                     WhenMitsubishi(Int("RobotNo", "Số robot", 1, 1, 3, "Kết nối")),
                     WhenMitsubishi(Txt("ClientName", "Tên phiên làm việc", "VisionApp", "Kết nối")),
-                    WhenMitsubishi(Bool("TakeControl", "Chiếm quyền điều khiển khi kết nối", false, "Điều khiển",
-                        "Bật quyền điều khiển, dừng chương trình đang chạy và reset. Cần để đọc/ghi điểm của chương trình")),
-                    WhenMitsubishi(Bool("EnableOnConnect", "Bật servo khi kết nối", false, "Điều khiển",
-                        "Tắt là an toàn: chương trình không tự bật servo robot. Bật ô này cũng chiếm quyền điều khiển")),
 Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourcePlace,
     new[] { PlcSourceNone, PlcSourcePlace, PlcSourcePick, PlcSourceBoth }, "Độ bù"),
                     Txt("PointProgram", "Chương trình chứa điểm", "", "Độ bù",

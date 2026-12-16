@@ -30,7 +30,7 @@ namespace Communication.Fixtures
     /// </summary>
     public sealed class FixtureProtocol
     {
-        private static readonly Regex Placeholder = new(@"\{(SS|NN|SLOTS)\}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex Placeholder = new(@"\{(SS|NN|SLOTS|CODE)\}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private readonly Func<string, string> _get;
 
@@ -43,12 +43,24 @@ namespace Communication.Fixtures
         public string BuildCommand(FixtureCommand command, int ss)
             => Render(_get($"Cmd.{KeyOf(command)}.Send"), ss, null, null);
 
-        public static string Render(string template, int? ss, int? nn, string? slots)
+        /// <summary>
+        /// Lệnh START cho một slot: mẫu "Cmd.Start.Send" (mặc định START:{CODE}_{NN}), {CODE} = mã QR, {NN} = số slot 2 chữ số,
+        /// {SS} = số khuôn. Ví dụ mã ABC123, slot 1 → START:ABC123_01.
+        /// </summary>
+        public string BuildStart(string code, int ss, int nn)
+        {
+            string template = _get("Cmd.Start.Send");
+            if (string.IsNullOrWhiteSpace(template)) template = "START:{CODE}_{NN}";
+            return Render(template, ss, nn, null, code);
+        }
+
+        public static string Render(string template, int? ss, int? nn, string? slots, string? code = null)
         {
             return Placeholder.Replace(template, m => m.Groups[1].Value.ToUpperInvariant() switch
             {
                 "SS" => (ss ?? 0).ToString("00", CultureInfo.InvariantCulture),
                 "NN" => (nn ?? 0).ToString("00", CultureInfo.InvariantCulture),
+                "CODE" => code ?? "",
                 _ => slots ?? ""
             });
         }
