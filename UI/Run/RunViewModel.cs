@@ -70,6 +70,12 @@ namespace UI.Run
         [ObservableProperty] private ImageDisplay _original = ImageDisplay.Empty;
         [ObservableProperty] private ImageDisplay _processed = ImageDisplay.Empty;
         [ObservableProperty] private string _statusText = "Sẵn sàng";
+
+        /// <summary>
+        /// Thông báo của chạy tự động cần người vận hành thấy (bit chụp = 1 mà không có ảnh, FOV sai...): hiện đỏ trên thanh trạng thái.
+        /// Giữ tới thông báo sau, hoặc tới khi bật / tắt tự động.
+        /// </summary>
+        [ObservableProperty] private string _autoNotice = "";
         [ObservableProperty] private string _outputText = "";
 
         /// <summary>Đang chạy tự động (hardware trigger). Chỉ gán theo trạng thái của VisionCycle.</summary>
@@ -144,6 +150,7 @@ namespace UI.Run
             _autoCtl = new AutoController(devices, PostLog);
             _autoCtl.StateChanged += OnCycleStateChanged;
             _autoCtl.Faulted += OnCycleFaulted;
+            _autoCtl.Notice += text => _ui.Post(_ => AutoNotice = $"⚠ {DateTime.Now:HH:mm:ss} {text}", null);
             _ui = SynchronizationContext.Current ?? new SynchronizationContext();
 
             Results.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasResults));
@@ -560,6 +567,7 @@ namespace UI.Run
                     foreach (var code in codes) FixtureRoot.Jobs.Enqueue(code);
             }, null);
             _autoProc = proc;
+            AutoNotice = "";
 
             // Kiểm tra PLC / bảng FOV / camera, đặt line trigger, bật VisionCycle và bắt tay robot – khuôn (Machine.Cycle.AutoController)
             string? error = _autoCtl.Start(FovTable, proc.ProcessAsync, CreateFixtureHandshake());
@@ -595,6 +603,7 @@ namespace UI.Run
             _autoProc = null;
 
             IsAuto = false;
+            AutoNotice = "";
             if (!IsRunning) _editor.IsLocked = false;
             StatusText = message;
             AppendLog(message);

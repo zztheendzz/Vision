@@ -11,7 +11,7 @@ namespace Machine.Signals
     /// </summary>
     public static class PlcAddressBook
     {
-        public static IReadOnlyDictionary<string, string> Build(DeviceCatalog catalog, PlcMap? map)
+        public static IReadOnlyDictionary<string, string> Build(DeviceCatalog catalog, PlcMap? map, Machine.Fov.FovTable? fovTable = null)
         {
             var names = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -62,6 +62,14 @@ namespace Machine.Signals
                         Add(item.Address, title + ", word cao", offset: 1);
                     }
                     else Add(item.Address, title);
+                }
+
+            // Bit OK / NG riêng của từng FOV (bảng FOV)
+            if (fovTable != null)
+                foreach (var e in fovTable.Entries)
+                {
+                    Add(e.OkBit, $"FOV {e.Fov} OK");
+                    Add(e.NgBit, $"FOV {e.Fov} NG");
                 }
 
             return names.ToDictionary(p => p.Key, p => string.Join(" / ", p.Value), StringComparer.OrdinalIgnoreCase);

@@ -56,7 +56,7 @@ namespace UI.Fov
             Cameras = devices.CameraNames;
             foreach (var e in table.Entries)
             {
-                var row = new FovEntry { Enabled = e.Enabled, Fov = e.Fov, Camera = e.Camera };
+                var row = new FovEntry { Enabled = e.Enabled, Fov = e.Fov, Camera = e.Camera, OkBit = e.OkBit, NgBit = e.NgBit };
                 foreach (var n in e.Nodes)
                 {
                     // Làm mới nhãn theo recipe hiện tại (nếu node còn)
@@ -83,6 +83,13 @@ namespace UI.Fov
                 Fov = next,
                 Camera = Cameras.FirstOrDefault() ?? ""
             };
+            // Gợi ý bit OK / NG nối tiếp cặp của dòng cuối (vd M311/M312 → M313/M314)
+            var last = Rows.LastOrDefault();
+            if (last != null && NextBit(last.NgBit) is string ok && NextBit(ok) is string ng)
+            {
+                row.OkBit = ok;
+                row.NgBit = ng;
+            }
             Rows.Add(row);
             Selected = row;
         }
@@ -108,6 +115,14 @@ namespace UI.Fov
         private void RemoveNode()
         {
             if (Selected != null && SelectedNode != null) Selected.Nodes.Remove(SelectedNode);
+        }
+
+        /// <summary>Bit kế tiếp: "M312" → "M313". Không đọc được (trống, không phải dạng chữ + số) thì null.</summary>
+        private static string? NextBit(string? bit)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match((bit ?? "").Trim(), @"^([A-Za-z]+)(\d+)$");
+            if (!m.Success || !int.TryParse(m.Groups[2].Value, out int n)) return null;
+            return m.Groups[1].Value.ToUpperInvariant() + (n + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>Nhãn node: mô tả (nếu có) + tên tool + vị trí trên đồ thị.</summary>

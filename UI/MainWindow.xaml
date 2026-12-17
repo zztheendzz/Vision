@@ -164,6 +164,8 @@
                     </ItemsControl>
                     <TextBlock Text="{Binding Run.ModeText}" Margin="20,0,0,0" />
                     <TextBlock Text="{Binding Devices.ConnectionAlert}" Margin="20,0,0,0" Foreground="#FF6B6B" FontWeight="Bold" />
+                    <TextBlock Text="{Binding Run.AutoNotice}" Margin="20,0,0,0" Foreground="#FF6B6B" FontWeight="Bold"
+                               ToolTip="{Binding Run.AutoNotice}" TextTrimming="CharacterEllipsis" MaxWidth="700" />
                 </StackPanel>
 
                 <TextBlock Text="{Binding Run.StatusText}" />

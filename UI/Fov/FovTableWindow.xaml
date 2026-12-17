@@ -42,7 +42,7 @@
 
     <DockPanel Margin="12">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource VsMutedBrush}"
-                   Text="PLC ghi số FOV vào thanh ghi FOV (mặc định D600) rồi bật bit chụp. Mỗi số FOV chỉ chụp camera của dòng đó. Nhánh chạy: chọn node đầu nhánh (vd Select by ROI, Read Code) thì chỉ chạy các nhánh đó (cùng camera vẫn tách được); không chọn thì chạy mọi nhánh của camera đó. File mẫu / hiệu chuẩn gán RIÊNG cho từng node (bảng dưới, theo FOV đang chọn): FOV có nhiều FindShape thì mỗi node một file. Node không có dòng ở đây dùng đường dẫn đặt trong node. Bảng trống: chạy như cũ." />
+                   Text="Tự động: PLC ghi FOV (D600), bật bit chụp (M310) rồi bắn trigger. App nhận ảnh, hạ bit chụp, xử lý theo FOV rồi bật Bit OK hoặc Bit NG của FOV đó (lỗi cũng báo NG); PLC tự hạ. Mỗi số FOV chỉ chụp camera của dòng đó. Nhánh chạy: chọn node đầu nhánh (vd Select by ROI, Read Code) thì chỉ chạy các nhánh đó (cùng camera vẫn tách được); không chọn thì chạy mọi nhánh của camera đó. File mẫu / hiệu chuẩn gán RIÊNG cho từng node (bảng dưới, theo FOV đang chọn): FOV có nhiều FindShape thì mỗi node một file. Node không có dòng ở đây dùng đường dẫn đặt trong node. Bảng trống: chạy như cũ." />
 
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Content="+ Thêm FOV" Style="{StaticResource OutlineButton}" Command="{Binding AddCommand}" />
@@ -113,6 +113,8 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Bit OK" Binding="{Binding OkBit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="90" />
+                <DataGridTextColumn Header="Bit NG" Binding="{Binding NgBit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="90" />
             </DataGrid.Columns>
         </DataGrid>
     </DockPanel>

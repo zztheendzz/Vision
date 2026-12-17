@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using Communication.Plc;
 
 namespace Machine.Fov
 {
@@ -42,6 +43,12 @@ namespace Machine.Fov
 
         /// <summary>File mẫu / hiệu chuẩn theo TỪNG node. Node không có dòng ở đây dùng đường dẫn đặt trong chính node.</summary>
         public System.Collections.ObjectModel.ObservableCollection<FovNodePath> Nodes { get; set; } = new();
+
+        /// <summary>Bit kết quả OK RIÊNG của FOV này (vd M311). Tự động: lượt OK thì app bật bit này = 1; PLC tự hạ.</summary>
+        public string OkBit { get; set; } = "";
+
+        /// <summary>Bit kết quả NG RIÊNG của FOV này (vd M312). Tự động: lượt NG hoặc lỗi thì app bật bit này = 1; PLC tự hạ.</summary>
+        public string NgBit { get; set; } = "";
 
         /// <summary>
         /// Node đầu nhánh (vd Select by ROI, Read Code). Có: chỉ chạy các nhánh này, tách được nhiều nhánh dùng chung camera.
@@ -89,6 +96,8 @@ namespace Machine.Fov
                 Enabled = e.Enabled,
                 Fov = e.Fov,
                 Camera = (e.Camera ?? "").Trim(),
+                OkBit = (e.OkBit ?? "").Trim().ToUpperInvariant(),
+                NgBit = (e.NgBit ?? "").Trim().ToUpperInvariant(),
                 Nodes = new System.Collections.ObjectModel.ObservableCollection<FovNodePath>(e.Nodes.Select(n => new FovNodePath
                 {
                     NodeId = n.NodeId,
@@ -112,11 +121,25 @@ namespace Machine.Fov
         public static string? Validate(IEnumerable<FovEntry> entries)
         {
             var seen = new HashSet<int>();
+            var bits = new Dictionary<string, string>();          // địa chỉ bit → "FOV n OK/NG"
             foreach (var e in entries)
             {
                 if (e.Fov < 0) return $"FOV {e.Fov}: số FOV không được âm";
                 if (!seen.Add(e.Fov)) return $"FOV {e.Fov} bị khai báo hai lần";
                 if (e.Enabled && string.IsNullOrWhiteSpace(e.Camera)) return $"FOV {e.Fov}: chưa chọn camera";
+
+                // Bit OK / NG: được để trống (chạy tay không cần), có thì phải là bit, không trùng nhau giữa các FOV
+                foreach (var (label, text) in new[] { ("OK", e.OkBit), ("NG", e.NgBit) })
+                {
+                    string t = (text ?? "").Trim();
+                    if (t.Length == 0) continue;
+                    if (!PlcAddress.TryParse(t, out var address, out string? error)) return $"FOV {e.Fov}: bit {label} '{t}': {error}";
+                    if (address.Class != DeviceClass.Bit) return $"FOV {e.Fov}: bit {label} '{t}' là thanh ghi, cần một bit (vd M311)";
+                    string key = address.ToString();
+                    string me = $"FOV {e.Fov} bit {label}";
+                    if (bits.TryGetValue(key, out string? other)) return $"{me} trùng địa chỉ {key} với {other}";
+                    bits[key] = me;
+                }
                 var nodes = new HashSet<Guid>();
                 foreach (var n in e.Nodes)
                 {

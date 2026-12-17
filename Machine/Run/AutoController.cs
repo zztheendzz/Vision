@@ -45,6 +45,9 @@ namespace Machine.Cycle
         /// <summary>Chuyển tiếp VisionCycle.Faulted, hoặc bắt tay khuôn dừng vì lỗi: tự động phải tắt. Bắn từ luồng nền.</summary>
         public event Action<string>? Faulted;
 
+        /// <summary>Chuyển tiếp VisionCycle.Notice: thông báo cho người vận hành, tự động vẫn chạy (không có ảnh, FOV sai...). Bắn từ luồng nền.</summary>
+        public event Action<string>? Notice;
+
         /// <summary>
         /// Bật tự động. Trả về null nếu bật được; ngược lại là câu báo lỗi để hiện cho người dùng (chưa bật gì).
         /// Gọi trên UI thread (không chờ gì lâu).
@@ -86,12 +89,14 @@ namespace Machine.Cycle
             var cycle = new VisionCycle(plc, cameras, settings, table, process, _log);
             cycle.StateChanged += OnStateChanged;
             cycle.Faulted += OnFaulted;
+            cycle.Notice += OnNotice;
 
             string? error = cycle.Start();
             if (error != null)
             {
                 cycle.StateChanged -= OnStateChanged;
                 cycle.Faulted -= OnFaulted;
+                cycle.Notice -= OnNotice;
                 return "Chưa bật được tự động:\n\n" + error;
             }
 
@@ -143,6 +148,7 @@ namespace Machine.Cycle
             {
                 cycle.StateChanged -= OnStateChanged;
                 cycle.Faulted -= OnFaulted;
+                cycle.Notice -= OnNotice;
                 PlcName = "";
                 CameraNames = Array.Empty<string>();
             }
@@ -158,6 +164,7 @@ namespace Machine.Cycle
 
         private void OnStateChanged(CycleState state) => StateChanged?.Invoke(state);
         private void OnFaulted(string reason) => Faulted?.Invoke(reason);
+        private void OnNotice(string text) => Notice?.Invoke(text);
 
         private void OnFixturesStopped(string reason)
         {

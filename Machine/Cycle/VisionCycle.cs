@@ -28,8 +28,12 @@ namespace Machine.Cycle
     public delegate Task<FrameResult> FrameProcessor(int fov, string camera, HImage image, CancellationToken ct);
 
     /// <summary>
-    /// Chu kỳ vision tự động, CHỈ hardware trigger. Xem bảng luồng:
-    /// ảnh về → đọc FOV → hạ kết quả cũ → xử lý → báo OK/NG/Err + QR → Done = 1 (PLC tự hạ Done trước khi trigger).
+    /// Chu kỳ vision tự động, hardware trigger, bắt tay qua bit chụp:
+    ///   PLC bật bit chụp (M310) = 1 rồi bắn trigger → app chờ ảnh (tối đa ImageWaitMs) → hạ bit chụp = 0 →
+    ///   đọc FOV (D600) → xử lý theo bảng FOV (kể cả ghi độ bù) → bật Bit OK hoặc Bit NG RIÊNG của FOV đó.
+    ///   Bit OK / NG là tín hiệu "xong" cho PLC (không còn Done); PLC tự hạ OK / NG. Lỗi xử lý → NG.
+    ///   Không có ảnh / FOV sai: hạ bit chụp, hiện thông báo (Notice), KHÔNG ghi kết quả.
+    ///   Ảnh về khi không có bit chụp: bỏ qua.
     /// Không dùng WPF: sự kiện bắn ra từ luồng nền, ViewModel tự chuyển về luồng giao diện.
     /// </summary>
     public sealed class VisionCycle
@@ -61,12 +65,17 @@ namespace Machine.Cycle
         }
         private readonly List<Armed> _armed = new();
 
-        private CancellationTokenSource? _cts;               // [B5] hủy lượt đang chạy khi tắt
-        private readonly SemaphoreSlim _busy = new(1, 1);   // 1 = rảnh. Ai lấy được thì được chạy một lượt
+        private CancellationTokenSource? _cts;               // hủy vòng đọc bit chụp / lượt đang chạy khi tắt
+        private Task? _loop;                                 // vòng đọc bit chụp (chạy từng lượt nối tiếp nhau)
         private volatile bool _accepting;                    // false = không nhận ảnh mới (lúc tắt / đã tắt)
         private int _dropped;
         private Timer? _watchdog;                            // [B5]
         private bool _stopping;                              // [B5] đang trong StopAsync: không nhận Start / Stop lần hai
+
+        // Ảnh chờ: camera bắn ảnh vào đây, vòng bit chụp lấy ra. Chỉ giữ MỘT ảnh.
+        private readonly object _frameGate = new();
+        private (string Camera, HImage Image, long Tick)? _pending;
+        private readonly SemaphoreSlim _frameSignal = new(0);
 
         public VisionCycle(
             IPlcDriver plc,
@@ -95,6 +104,15 @@ namespace Machine.Cycle
         /// <summary>[B5] Tự động bị tắt vì lỗi (camera ngừng lấy ảnh, mất PLC...). Kèm lý do.</summary>
         public event Action<string>? Faulted;
 
+        /// <summary>
+        /// Thông báo cần người vận hành thấy nhưng KHÔNG tắt tự động: bit chụp = 1 mà không có ảnh, FOV sai...
+        /// (những lượt này không ghi kết quả cho PLC). Bắn từ luồng nền.
+        /// </summary>
+        public event Action<string>? Notice;
+
+        /// <summary>Thời gian giữ một ảnh về TRƯỚC khi thấy bit chụp = 1 (bit và trigger gần như cùng lúc, đọc bit có độ trễ).</summary>
+        private int EarlyFrameMs => Math.Max(200, _settings.PollMs * 5);
+
         /// <summary>Bật tự động. Trả về lý do nếu chưa bật được (có thể nhiều dòng), null nếu đã bật.</summary>
         public string? Start()
         {
@@ -104,7 +122,7 @@ namespace Machine.Cycle
                 if (_state != CycleState.Stopped) return "Đang chạy tự động rồi.";
             }
             // [B6] Lượt của lần chạy trước (bị treo khi tắt) vẫn chưa xong thì chưa cho bật lại
-            if (_busy.CurrentCount == 0) return "Lượt xử lý của lần chạy trước vẫn chưa kết thúc, chờ một chút.";
+            if (_loop is { IsCompleted: false }) return "Lượt xử lý của lần chạy trước vẫn chưa kết thúc, chờ một chút.";
 
             var problems = CheckReady();
             if (problems.Count > 0) return string.Join(Environment.NewLine, problems);
@@ -145,10 +163,15 @@ namespace Machine.Cycle
             _watchdog = new Timer(_ => CheckCameras(), null, WatchdogPeriod, WatchdogPeriod);
 
             Interlocked.Exchange(ref _dropped, 0);
+            ClearPending();
             _accepting = true;      // [B6] từ đây mới nhận ảnh
             SetState(CycleState.Waiting);
+            var token = _cts.Token;
+            _loop = Task.Run(() => LoopAsync(token));
+
             string lines = string.Join(", ", _cameras.Select(c => $"{c.Name}: {c.Camera.HardwareLine}"));
-            _log($"[tự động] Bật. PLC {_settings.PlcName}. Chờ hardware trigger – {lines}."); return null;
+            _log($"[tự động] Bật. PLC {_settings.PlcName}. Chờ bit chụp {_settings.CaptureBit} = 1 rồi hardware trigger – {lines}.");
+            return null;
         }
 
         /// <summary>
@@ -168,24 +191,30 @@ namespace Machine.Cycle
                 _watchdog?.Dispose();
                 _watchdog = null;
 
-                // 1. Ngừng nhận ảnh: cờ trước, gỡ handler sau
-                _accepting = false;                                              // [B6]
+                // 1. Ngừng nhận ảnh: cờ trước, gỡ handler sau. Vòng bit chụp tự thoát sau lượt đang chạy.
+                _accepting = false;
                 foreach (var a in _armed)
                     if (a.Handler != null) a.Camera.OnImageGrabbed -= a.Handler;
+                _frameSignal.Release();                                          // đánh thức lượt đang chờ ảnh
 
-                // 2. [B6] Chờ lượt đang chạy xong = chờ lấy được _busy. Lấy được nghĩa là không còn lượt nào chạy.
-                bool idle = await _busy.WaitAsync(StopGrace).ConfigureAwait(false);
-                if (!idle)
+                // 2. Chờ lượt đang chạy xong
+                var loop = _loop;
+                if (loop != null)
                 {
-                    _log($"[tự động] Lượt đang chạy quá {StopGrace.TotalSeconds:0} s, hủy.");
-                    _cts?.Cancel();
-                    idle = await _busy.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-                    if (!idle) _log("[tự động] ⚠ Lượt vẫn chưa dừng sau khi hủy (có thể đang kẹt chờ PLC). Vẫn tắt camera.");
+                    bool done = await Task.WhenAny(loop, Task.Delay(StopGrace)).ConfigureAwait(false) == loop;
+                    if (!done)
+                    {
+                        _log($"[tự động] Lượt đang chạy quá {StopGrace.TotalSeconds:0} s, hủy.");
+                        _cts?.Cancel();
+                        done = await Task.WhenAny(loop, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false) == loop;
+                        if (!done) _log("[tự động] ⚠ Lượt vẫn chưa dừng sau khi hủy (có thể đang kẹt chờ PLC). Vẫn tắt camera.");
+                    }
                 }
-                if (idle) _busy.Release();                                       // trả lại để lần bật sau dùng
+                _cts?.Cancel();
 
-                // 3. Dừng acquisition, trả trigger cũ
+                // 3. Dừng acquisition, trả trigger cũ, bỏ ảnh còn chờ
                 Disarm();
+                ClearPending();
             }
             finally
             {
@@ -254,211 +283,271 @@ namespace Machine.Cycle
             });
         }
 
-        /// <summary>Có ảnh từ một camera. Bước 6 sẽ viết phần nhận ảnh; hiện chỉ giải phóng.</summary>
+        /// <summary>Thông báo cho người vận hành (không tắt tự động).</summary>
+        private void Notify(string text)
+        {
+            _log("[tự động] ⚠ " + text);
+            Notice?.Invoke(text);
+        }
+
+        // ---------- Ảnh về ----------
+
         /// <summary>
-        /// [B6] Có ảnh từ một camera. Chạy trên LUỒNG LẤY ẢNH của camera: phải trả về thật nhanh,
-        /// không được chờ xử lý ở đây (chặn luồng này thì camera không nhận được ảnh tiếp theo).
+        /// Có ảnh từ một camera. Chạy trên LUỒNG LẤY ẢNH của camera: chỉ cất ảnh vào chỗ chờ rồi trả về ngay.
+        /// Đã có ảnh đang chờ (chưa được lấy) thì bỏ ảnh mới.
         /// </summary>
         private void OnFrame(string camera, HObject frame)
         {
-            // Đang tắt / đã tắt: bỏ, không đụng gì tới PLC
-            if (!_accepting)
-            {
-                frame.Dispose();
-                return;
-            }
-
-            // Đang bận lượt trước: theo thiết kế không xảy ra → bỏ ảnh, KHÔNG đụng bit PLC (không làm hỏng lượt đang chạy)
-            if (!_busy.Wait(0))
-            {
-                frame.Dispose();
-                int n = Interlocked.Increment(ref _dropped);
-                _log($"[tự động] ⚠ BỎ ẢNH từ camera {camera}: ảnh về khi lượt trước chưa xong (lần thứ {n}). " +
-                     "Kiểm tra dây trigger / chương trình PLC có bắn đúp không.");
-                return;
-            }
-
-            // Đã giữ _busy. Từ đây trở đi, RunOneAsync chịu trách nhiệm Release.
-            HImage image;
             try
             {
-                image = new HImage(frame);
+                if (!_accepting) return;
+
+                lock (_frameGate)
+                {
+                    if (_pending != null)
+                    {
+                        int n = Interlocked.Increment(ref _dropped);
+                        _log($"[tự động] ⚠ BỎ ẢNH từ camera {camera}: đang có ảnh khác chờ xử lý (lần thứ {n}). " +
+                             "Kiểm tra trigger / chương trình PLC có bắn đúp không.");
+                        return;
+                    }
+                    _pending = (camera, new HImage(frame), Environment.TickCount64);
+                }
+                _frameSignal.Release();
             }
             catch (Exception ex)
             {
-                _busy.Release();
                 _log($"[tự động] Không đọc được ảnh từ camera {camera}: {ex.Message}");
-                return;
             }
             finally
             {
                 frame.Dispose();          // HImage đã có bản riêng, frame gốc giải phóng ngay
             }
+        }
 
-            var ct = _cts?.Token ?? CancellationToken.None;
-            _ = Task.Run(() => RunOneAsync(camera, image, ct));
+        /// <summary>Lấy ảnh đang chờ (nhận quyền sở hữu), hoặc null.</summary>
+        private (string Camera, HImage Image, long Tick)? TakePending()
+        {
+            lock (_frameGate)
+            {
+                var p = _pending;
+                _pending = null;
+                return p;
+            }
+        }
+
+        private void ClearPending() => TakePending()?.Image.Dispose();
+
+        /// <summary>Bit chụp = 0: ảnh về đã lâu mà không có bit chụp thì bỏ (ảnh lạ / nhiễu trigger).</summary>
+        private void DropStrayFrame()
+        {
+            lock (_frameGate)
+            {
+                if (_pending is not { } p || Environment.TickCount64 - p.Tick <= EarlyFrameMs) return;
+                _pending = null;
+                p.Image.Dispose();
+                _log($"[tự động] ⚠ Ảnh từ camera {p.Camera} về khi bit chụp {_settings.CaptureBit} = 0: bỏ qua.");
+            }
         }
 
         /// <summary>
-        /// [B6] Một lượt. Bước 7 sẽ viết phần đọc FOV / báo PLC theo bảng luồng.
-        /// Quy tắc: NHẬN QUYỀN SỞ HỮU image, và LUÔN Release _busy khi xong.
+        /// Chờ ảnh tối đa ImageWaitMs (nhận quyền sở hữu ảnh). Ảnh về sớm hơn lúc thấy bit chụp quá EarlyFrameMs coi là ảnh cũ, bỏ.
+        /// null = hết giờ, hoặc đang tắt.
         /// </summary>
+        private async Task<(string Camera, HImage Image)?> WaitFrameAsync(CancellationToken ct)
+        {
+            long seenAt = Environment.TickCount64;
+            long deadline = seenAt + _settings.ImageWaitMs;
+            while (_accepting)
+            {
+                var p = TakePending();
+                if (p is { } frame)
+                {
+                    if (seenAt - frame.Tick <= EarlyFrameMs) return (frame.Camera, frame.Image);
+                    frame.Image.Dispose();
+                    _log($"[tự động] ⚠ Bỏ ảnh cũ từ camera {frame.Camera} (về trước bit chụp quá {EarlyFrameMs} ms).");
+                    continue;
+                }
+                long left = deadline - Environment.TickCount64;
+                if (left <= 0) return null;
+                await _frameSignal.WaitAsync(TimeSpan.FromMilliseconds(left), ct).ConfigureAwait(false);
+            }
+            return null;
+        }
+
         // =====================================================================
-        //  [B7] MỘT LƯỢT — đúng thứ tự bảng luồng
-        //  Quy tắc: ảnh đã nhận thì PHẢI kết thúc bằng Done = 1 (kể cả khi lỗi → báo Err).
-        //  Chỉ khi không ghi nổi xuống PLC mới dừng tự động.
+        //  Vòng bit chụp: đọc bit chụp mỗi PollMs; = 1 thì chạy MỘT lượt, xong rồi đọc tiếp.
+        //  Lỗi đọc / ghi PLC → tắt tự động.
         // =====================================================================
-        private async Task RunOneAsync(string camera, HImage image, CancellationToken ct)
+        private async Task LoopAsync(CancellationToken ct)
+        {
+            while (_accepting && !ct.IsCancellationRequested)
+            {
+                bool capture;
+                try
+                {
+                    capture = await _plc.ReadBitAsync(_settings.CaptureBit, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                catch (Exception ex)
+                {
+                    Fault($"Không đọc được bit chụp {_settings.CaptureBit} trên PLC {_settings.PlcName}: {ex.Message}");
+                    break;
+                }
+
+                if (!capture)
+                {
+                    DropStrayFrame();
+                    try { await Task.Delay(_settings.PollMs, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                    continue;
+                }
+
+                string? fatal = await RunOneAsync(ct).ConfigureAwait(false);
+                if (fatal != null)
+                {
+                    Fault(fatal);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// MỘT lượt (bit chụp đã = 1). Trả về lý do khi không đọc / ghi được PLC (phải tắt tự động), null nếu ổn.
+        /// </summary>
+        private async Task<string?> RunOneAsync(CancellationToken ct)
         {
             SetState(CycleState.Processing);
 
             var total = Stopwatch.StartNew();
             var sw = new Stopwatch();
-            long msFov = 0, msProcess = 0, msReport = 0;
+            long msWait = 0, msFov = 0, msProcess = 0, msReport = 0;
 
             int fov = -1;
-            var result = new FrameResult(RunVerdict.Error, QrState.None);
+            FovEntry? entry = null;
+            HImage? image = null;
             bool imageHandedOver = false;     // đã giao ảnh cho _process thì _process lo Dispose
-            string? fatal = null;             // khác null = không báo được PLC → dừng tự động
 
             try
             {
-                // ---- Bước 1: PLC đã hạ Done trước khi trigger chưa ----
+                // ---- 1. Chờ ảnh (trigger cứng sau bit chụp) ----
                 sw.Restart();
-                if (await _plc.ReadBitAsync(_settings.DoneBit, ct).ConfigureAwait(false))
-                    _log($"[tự động] ⚠ Ảnh về nhưng Done ({_settings.DoneBit}) vẫn = 1: PLC chưa hạ Done trước khi trigger.");
+                var frame = await WaitFrameAsync(ct).ConfigureAwait(false);
+                msWait = sw.ElapsedMilliseconds;
+                image = frame?.Image;
 
-                // ---- Bước 2: đọc FOV (PLC đã ghi trước khi trigger) và kiểm tra ----
+                // ---- 2. Hạ bit chụp (cả khi không có ảnh). Không phải tín hiệu xong. ----
+                await _plc.WriteBitAsync(_settings.CaptureBit, false, ct).ConfigureAwait(false);
+
+                if (frame is not { } f)
+                {
+                    if (_accepting)
+                        Notify($"Bit chụp {_settings.CaptureBit} = 1 nhưng quá {_settings.ImageWaitMs} ms không có ảnh. " +
+                               "Đã hạ bit chụp, không ghi kết quả. Kiểm tra trigger / dây camera.");
+                    return null;
+                }
+                string camera = f.Camera;
+
+                // ---- 3. Đọc FOV (PLC đã ghi trước khi bật bit chụp) và kiểm tra ----
+                sw.Restart();
                 fov = await _plc.ReadWordAsync(_settings.FovRegister, ct).ConfigureAwait(false);
-                string? fovError = CheckFov(fov, camera);
+                string? fovError = CheckFov(fov, camera, out entry);
                 msFov = sw.ElapsedMilliseconds;
-
-                // ---- Bước 3: hạ kết quả cũ (Done do PLC hạ) ----
-                // plc tự reset
-                //  await ClearResultBitsAsync(ct).ConfigureAwait(false);
-
-                // ---- Bước 4 (+5 tạm thời): xử lý ảnh, ghi độ bù ----
                 if (fovError != null)
                 {
-                    _log($"[tự động] LỖI: {fovError}");
-                    // result giữ Error
-                }
-                else
-                {
-                    sw.Restart();
-                    imageHandedOver = true;
-                    try
-                    {
-                        result = await _process(fov, camera, image, ct).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                    {
-                        throw;                                   // bị hủy khi tắt: xử lý ở catch ngoài
-                    }
-                    catch (Exception ex)
-                    {
-                        _log($"[tự động] LỖI xử lý ảnh FOV {fov}: {ex.Message}");
-                        result = new FrameResult(RunVerdict.Error, QrState.None);
-                    }
-                    msProcess = sw.ElapsedMilliseconds;
+                    Notify(fovError + " Không ghi kết quả.");
+                    return null;
                 }
 
-                // ---- Bước 6: báo kết quả, Done = 1 SAU CÙNG ----
+                // ---- 4. Xử lý ảnh, ghi độ bù. Lỗi → NG ----
                 sw.Restart();
-                await ReportAsync(result, ct).ConfigureAwait(false);
+                var result = new FrameResult(RunVerdict.Error, QrState.None);
+                imageHandedOver = true;
+                try
+                {
+                    result = await _process(fov, camera, f.Image, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;                                   // bị hủy khi tắt: xử lý ở catch ngoài
+                }
+                catch (Exception ex)
+                {
+                    _log($"[tự động] LỖI xử lý ảnh FOV {fov}: {ex.Message}");
+                }
+                msProcess = sw.ElapsedMilliseconds;
+
+                // ---- 5. Bit OK hoặc NG của FOV = tín hiệu xong ----
+                sw.Restart();
+                bool ok = result.Verdict == RunVerdict.Ok;
+                await _plc.WriteBitAsync(ok ? entry!.OkBit : entry!.NgBit, true, ct).ConfigureAwait(false);
                 msReport = sw.ElapsedMilliseconds;
 
-                // ---- Thời gian từng chặng ----
                 long ms = total.ElapsedMilliseconds;
-                _log($"[tự động] FOV {fov}, {camera}: đọc FOV {msFov} ms · xử lý {msProcess} ms · báo PLC {msReport} ms · " +
-                     $"tổng {ms} ms → {result.Verdict}{QrText(result.Qr)}");
+                string verdict = ok ? $"OK ({entry.OkBit})" : $"NG ({entry.NgBit})" + (result.Verdict == RunVerdict.Error ? " – do lỗi" : "");
+                _log($"[tự động] FOV {fov}, {camera}: chờ ảnh {msWait} ms · đọc FOV {msFov} ms · xử lý {msProcess} ms · " +
+                     $"báo PLC {msReport} ms · tổng {ms} ms → {verdict}");
                 if (ms > SlowWarnMs)
                     _log($"[tự động] ⚠ Lượt chậm: {ms} ms (ngưỡng {SlowWarnMs} ms).");
+                return null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // Bị hủy vì tắt tự động mà lượt kẹt quá lâu: cố báo Err + Done để PLC không chờ mãi
+                // Bị hủy vì tắt tự động mà lượt kẹt quá lâu: FOV đã biết thì cố báo NG để PLC không chờ mãi
                 _log($"[tự động] Lượt FOV {fov} bị hủy khi tắt tự động.");
-                await TryReportErrorAsync().ConfigureAwait(false);
+                if (entry != null) await TryReportNgAsync(entry).ConfigureAwait(false);
+                return null;
             }
             catch (Exception ex)
             {
-                // Lỗi đọc / ghi PLC giữa chừng: thử báo Err + Done một lần; không được thì dừng tự động
+                // Lỗi đọc / ghi PLC giữa chừng: FOV đã biết thì thử báo NG một lần; vẫn phải tắt tự động
                 _log($"[tự động] LỖI giao tiếp PLC trong lượt FOV {fov}: {ex.Message}");
-                if (!await TryReportErrorAsync().ConfigureAwait(false))
-                    fatal = $"Không báo được kết quả về PLC {_settings.PlcName}: {ex.Message}";
+                if (entry != null) await TryReportNgAsync(entry).ConfigureAwait(false);
+                return $"Lỗi đọc / ghi PLC {_settings.PlcName}: {ex.Message}";
             }
             finally
             {
-                if (!imageHandedOver) image.Dispose();
+                if (!imageHandedOver) image?.Dispose();
                 if (_accepting) SetState(CycleState.Waiting);
-                _busy.Release();
             }
-
-            if (fatal != null) Fault(fatal);        // gọi SAU khi Release: StopAsync cần lấy được _busy
         }
 
-        /// <summary>[B7] FOV có trong bảng, đang bật, và đúng camera vừa chụp không. null = hợp lệ.</summary>
-        private string? CheckFov(int fov, string camera)
+        /// <summary>
+        /// FOV có trong bảng, đang bật, đúng camera vừa chụp, có Bit OK / NG hợp lệ không. null = hợp lệ (entry = dòng FOV).
+        /// </summary>
+        private string? CheckFov(int fov, string camera, out FovEntry? entry)
         {
-            var entry = _fovTable.Find(fov);
-            if (entry == null) return $"FOV {fov} (đọc từ {_settings.FovRegister}) không có trong bảng FOV.";
-            if (!entry.Enabled) return $"FOV {fov} đang tắt trong bảng FOV.";
+            entry = _fovTable.Find(fov);
+            string reg = _settings.FovRegister;
+            if (entry == null) return $"FOV {fov} (đọc từ {reg}) không có trong bảng FOV.";
+            if (!entry.Enabled) return $"FOV {fov} (đọc từ {reg}) đang tắt trong bảng FOV.";
 
             string expected = (entry.Camera ?? "").Trim();
             if (expected.Length > 0 && !string.Equals(expected, camera.Trim(), StringComparison.OrdinalIgnoreCase))
                 return $"FOV {fov} gán cho camera '{expected}' nhưng ảnh đến từ camera '{camera}'.";
 
-            return null;
+            var errors = new List<string>();
+            AutoSettings.Check(errors, $"Bit OK của FOV {fov}", (entry.OkBit ?? "").Trim(), DeviceClass.Bit);
+            AutoSettings.Check(errors, $"Bit NG của FOV {fov}", (entry.NgBit ?? "").Trim(), DeviceClass.Bit);
+            return errors.Count > 0 ? string.Join(" ", errors) : null;
         }
 
-        /// <summary>[B7] Bước 3: hạ OK/NG/Err/QR về 0. KHÔNG đụng Done (PLC hạ).</summary>
-        /// plc tự reset
-        private async Task ClearResultBitsAsync(CancellationToken ct)
-        {
-            await _plc.WriteBitAsync(_settings.OkBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.NgBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.ErrBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrOkBit, false, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrFailBit, false, ct).ConfigureAwait(false);
-        }
-
-        /// <summary>[B7] Bước 6: ghi kết quả + QR, Done = 1 LÀ LỆNH CUỐI CÙNG.</summary>
-        private async Task ReportAsync(FrameResult r, CancellationToken ct)
-        {
-            await _plc.WriteBitAsync(_settings.OkBit, r.Verdict == RunVerdict.Ok, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.NgBit, r.Verdict == RunVerdict.Ng, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.ErrBit, r.Verdict == RunVerdict.Error, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrOkBit, r.Qr == QrState.Read, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.QrFailBit, r.Qr == QrState.Failed, ct).ConfigureAwait(false);
-            await _plc.WriteBitAsync(_settings.DoneBit, true, ct).ConfigureAwait(false);
-        }
-
-        /// <summary>[B7] Cố báo Err + Done (khi lượt hỏng giữa chừng). Không dùng token của lượt; tối đa 3 s. true = báo được.</summary>
-        private async Task<bool> TryReportErrorAsync()
+        /// <summary>Cố bật bit NG của FOV (khi lượt hỏng giữa chừng). Không dùng token của lượt; tối đa 3 s.</summary>
+        private async Task TryReportNgAsync(FovEntry entry)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try
             {
-                await ReportAsync(new FrameResult(RunVerdict.Error, QrState.None), timeout.Token).ConfigureAwait(false);
-                _log("[tự động] Đã báo Err + Done cho PLC.");
-                return true;
+                await _plc.WriteBitAsync(entry.NgBit, true, timeout.Token).ConfigureAwait(false);
+                _log($"[tự động] Đã báo NG ({entry.NgBit}) cho PLC.");
             }
             catch (Exception ex)
             {
-                _log($"[tự động] Không báo được Err cho PLC: {ex.Message}");
-                return false;
+                _log($"[tự động] Không báo được NG cho PLC: {ex.Message}");
             }
         }
 
-        private static string QrText(QrState qr) => qr switch
-        {
-            QrState.Read => ", QR đọc được",
-            QrState.Failed => ", QR KHÔNG đọc được",
-            _ => ""
-        };
-
-        // ---------- Điều kiện bật tự động (bảng luồng) ----------
+        // ---------- Điều kiện bật tự động ----------
 
         private List<string> CheckReady()
         {
@@ -484,19 +573,31 @@ namespace Machine.Cycle
                 var enabled = _fovTable.Entries.Where(e => e.Enabled).ToList();
                 if (enabled.Count == 0) problems.Add("Bảng FOV chưa có FOV nào đang bật.");
 
+                string? tableError = FovTable.Validate(enabled);
+                if (tableError != null) problems.Add("Bảng FOV: " + tableError);
+
+                string? captureKey = PlcAddress.TryParse(_settings.CaptureBit, out var captureAddress, out _) ? captureAddress.ToString() : null;
                 foreach (var entry in enabled)
                 {
                     string cam = (entry.Camera ?? "").Trim();
                     if (cam.Length > 0 && !_cameras.Any(c => string.Equals(c.Name.Trim(), cam, StringComparison.OrdinalIgnoreCase)))
                         problems.Add($"FOV {entry.Fov} gán camera '{cam}' nhưng camera này không có hoặc chưa kết nối.");
+
+                    // Mỗi FOV đang bật phải có Bit OK và Bit NG (cột trong bảng FOV), khác bit chụp
+                    foreach (var (label, text) in new[] { ("OK", entry.OkBit), ("NG", entry.NgBit) })
+                    {
+                        string t = (text ?? "").Trim();
+                        if (!AutoSettings.Check(problems, $"Bit {label} của FOV {entry.Fov} (bảng FOV)", t, DeviceClass.Bit)) continue;
+                        if (captureKey != null && PlcAddress.TryParse(t, out var a, out _) && a.ToString() == captureKey)
+                            problems.Add($"Bit {label} của FOV {entry.Fov} trùng bit chụp {_settings.CaptureBit}.");
+                    }
                 }
             }
 
             return problems;
         }
 
-        private void
-            SetState(CycleState state)
+        private void SetState(CycleState state)
         {
             lock (_gate)
             {
