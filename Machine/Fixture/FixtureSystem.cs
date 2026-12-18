@@ -48,7 +48,7 @@ namespace Machine.Fixture
         public FixtureUnit GetOrCreate(DeviceConfig config)
         {
             if (_units.TryGetValue(config.Id, out var unit)) return unit;
-            unit = new FixtureUnit(config, _catalog, _manager, () => Enabled, no => Jobs.OpenBlockReason(no));
+            unit = new FixtureUnit(config, _catalog, _manager, () => Enabled, no => Jobs.OpenBlockReason(no), no => Jobs.CheckReason(no));
             unit.SlotResult += (no, state) => Jobs.OnSlotResult(no, state);     // mã đang test ở khuôn: cập nhật bước / kết quả
             _units[config.Id] = unit;
             return unit;
