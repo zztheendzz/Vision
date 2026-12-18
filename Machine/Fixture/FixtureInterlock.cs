@@ -8,9 +8,7 @@ namespace Machine.Fixture
     ///  Đóng: chỉ khi khuôn đang mở và có hàng (bit có hàng PLC M1001, hoặc người dùng xác nhận).
     ///  Mở:   không mở khi có slot đang test (BUSY) hoặc mã chưa có kết quả cuối; khuôn kề vừa lỗi khi mở thì không mở.
     ///  Chế độ khuôn chồng: khuôn trên không mở khi khuôn ngay dưới đang mở (hoặc chưa rõ) - va chạm robot.
-    ///  Chế độ 2 bên A/B: mỗi bên 1 khuôn mở. Chế độ 1 khuôn: toàn hệ thống 1 khuôn mở; thêm: khuôn ngay trên
-    ///  (khuôn có ô "Dưới" = số khuôn này) có BẤT KỲ bất thường nào (mất kết nối, chưa rõ mở / đóng, lỗi mở, lỗi chờ xử lý,
-    ///  mã cần kiểm tra, báo ERROR, đang bị tắt) thì khuôn dưới không được mở.
+    ///  Chế độ 2 bên A/B: mỗi bên 1 khuôn mở. Chế độ 1 khuôn: toàn hệ thống 1 khuôn mở.
     /// </summary>
     public static class FixtureInterlock
     {
@@ -47,21 +45,6 @@ namespace Machine.Fixture
             }
 
             string mode = u.OpenMode;
-
-            // Chế độ 1 khuôn: khuôn ngay trên có bất thường → khuôn này (khuôn dưới) không được mở
-            if (mode == DeviceSchemas.OpenModeSingle)
-            {
-                foreach (var up in all.Where(d => d != u && d.BelowNo > 0 && d.BelowNo == u.FixtureNo))
-                {
-                    string? why = up.Abnormality();
-                    if (why != null)
-                        return $"{u.Name}: khuôn trên ({up.Name}, khuôn {up.FixtureNo:00}) {why}, khuôn dưới không được mở";
-                }
-                foreach (var (name, no) in u.DisabledUppers())
-                    return $"{u.Name}: khuôn trên ({name}, khuôn {no:00}) đang TẮT trong cấu hình, không biết tình trạng nên khuôn dưới không được mở. " +
-                           "Không dùng khuôn đó nữa thì xóa ô 'Dưới' của nó";
-            }
-
             if (mode != DeviceSchemas.OpenModeStacked)
             {
                 // Chế độ 2 bên / 1 khuôn: trong phạm vi (cùng bên, hoặc cả hệ thống) chỉ 1 khuôn được mở

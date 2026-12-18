@@ -17,16 +17,13 @@ namespace Machine.Fixture
         private readonly DeviceManager _manager;
         private readonly Func<IReadOnlyList<FixtureUnit>> _all;
         private readonly Func<int, string?> _jobBlockReason;
-        private readonly Func<int, string?> _jobCheckReason;
         private readonly List<FixtureSlot> _slots = new();
 
         /// <param name="all">Các khuôn đang bật (dùng cho khóa an toàn và CLOSE ALL).</param>
         /// <param name="jobBlockReason">Lý do hàng đợi mã chặn mở khuôn số này (mã chưa có kết quả cuối...), null = không chặn.</param>
-        /// <param name="jobCheckReason">Mã của khuôn số này đang "cần kiểm tra" (lý do), null = không.</param>
         public FixtureUnit(DeviceConfig config, DeviceCatalog catalog, DeviceManager manager,
-                           Func<IReadOnlyList<FixtureUnit>> all, Func<int, string?> jobBlockReason, Func<int, string?>? jobCheckReason = null)
+                           Func<IReadOnlyList<FixtureUnit>> all, Func<int, string?> jobBlockReason)
         {
-            _jobCheckReason = jobCheckReason ?? (_ => null);
             Config = config;
             _catalog = catalog;
             _manager = manager;
@@ -204,28 +201,6 @@ namespace Machine.Fixture
         }
 
         private IReadOnlyList<FixtureUnit> AllFixtures() => _all();
-
-        /// <summary>
-        /// Bất thường của khuôn này (dùng để chặn mở khuôn ngay dưới nó ở chế độ 1 khuôn): mất kết nối, chưa rõ mở / đóng,
-        /// lỗi khi mở, lỗi chờ xử lý, mã cần kiểm tra, khuôn báo ERROR. null = bình thường.
-        /// </summary>
-        public string? Abnormality()
-        {
-            if (!IsConnected) return "mất kết nối / không phản hồi";
-            if (AutoFault != null) return $"đang lỗi chờ xử lý ({AutoFault})";
-            if (OpenFaulted) return "báo lỗi / không trả lời khi mở";
-            if (IsOpen == null) return "chưa rõ đang mở hay đóng (lệnh lỗi / không trả lời)";
-            if (_slots.FirstOrDefault(x => x.State == SlotState.Error) is { } err) return $"{err.Title} báo ERROR";
-            if (_jobCheckReason(FixtureNo) is { } check) return check;
-            return null;
-        }
-
-        /// <summary>Khuôn bị TẮT trong cấu hình (không bật) mà nằm ngay trên khuôn này (ô "Dưới" = số khuôn này): tên, số.</summary>
-        public IReadOnlyList<(string Name, int No)> DisabledUppers()
-            => _catalog.Devices
-                .Where(d => d.Type == DeviceType.Fixture && !d.Enabled && d.Id != Config.Id && d.GetInt("BelowNo", 0) == FixtureNo)
-                .Select(d => (d.Name, d.GetInt("FixtureNo", 0)))
-                .ToList();
 
         private ITransport? Transport => _manager.GetLink(Id) is ITransport t && t.IsConnected ? t : null;
 

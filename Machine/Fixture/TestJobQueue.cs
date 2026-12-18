@@ -344,16 +344,6 @@ namespace Machine.Fixture
             lock (_lock) return _queue.Count(q => q.Confirmed);
         }
 
-        /// <summary>Mã của khuôn đang ở bước "cần kiểm tra" (ERROR, không trả lời STATE, không rõ START...): lý do; null nếu không.</summary>
-        public string? CheckReason(int fixtureNo)
-        {
-            lock (_lock)
-            {
-                var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
-                return job?.Step == JobStep.NeedsCheck ? $"mã {job.Code} cần kiểm tra ({job.Note})" : null;
-            }
-        }
-
         /// <summary>Lý do chưa được mở khuôn (chưa có kết quả cuối); null nếu mở được.</summary>
         public string? OpenBlockReason(int fixtureNo)
         {
