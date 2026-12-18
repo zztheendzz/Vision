@@ -1,5 +1,4 @@
-﻿
-using Communication.Common.Config;
+﻿using Communication.Common.Config;
 using HalconDotNet;
 namespace Communication.Camera
 {
@@ -110,6 +109,8 @@ namespace Communication.Camera
             Gain = d.GetDouble("Gain", 0),
             TriggerMode = d.GetString("Trigger"),
             HardwareLine = string.IsNullOrWhiteSpace(d.GetString("TriggerLine")) ? "Line0" : d.GetString("TriggerLine").Trim(),
+            StrobeLine = d.GetString("StrobeLine").Trim(),
+            StrobeDurationUs = d.GetInt("StrobeDurationUs", 0),
             GammaRaw = ParseOptional(d.GetString("CamGamma")),
             ContrastRaw = ParseOptional(d.GetString("CamContrast")),
             FrameRate = ParseOptional(d.GetString("CamFrameRate"))
@@ -133,6 +134,10 @@ namespace Communication.Camera
         /// <summary>"Liên tục" (TriggerMode Off, camera đã chạy ổn ở dự án cũ), "Software" hoặc "Hardware".</summary>
         public string TriggerMode { get; set; } = "Liên tục";
         public string HardwareLine { get; set; } = "Line0";
+        /// <summary>Chân output nối đèn ("Line1"...); rỗng hoặc "Không dùng" = app không đụng tới strobe.</summary>
+        public string StrobeLine { get; set; } = "";
+        /// <summary>Độ dài xung đèn (µs); 0 = bằng thời gian phơi sáng.</summary>
+        public int StrobeDurationUs { get; set; }
 
         // Nguồn trigger đã áp xuống camera lần gần nhất
         private string _appliedSource = "";
@@ -157,6 +162,8 @@ namespace Communication.Camera
             if (GammaRaw is double gm && !SetNumericParam("Gamma", gm, integer: true, "Gamma")) warn.Add("Gamma");
             if (ContrastRaw is double ct && !SetNumericParam("Contrast", ct, integer: true, "Tương phản")) warn.Add("Tương phản");
             if (FrameRate is double fr && fr > 0 && !SetFrameRate(fr)) warn.Add("FPS");
+
+            if (!ConfigureStrobe()) warn.Add("Đèn (strobe): " + LastError);
 
             bool useTrigger = TriggerMode != "Liên tục";
             if (!ConfigureTrigger(useTrigger, TriggerMode != "Hardware", HardwareLine)) warn.Add("Trigger: " + LastError);
@@ -376,7 +383,7 @@ namespace Communication.Camera
 
                     if (image != null && image.IsInitialized())
                     {
-     
+
                         // Mỗi người nhận sự kiện được một bản Clone RIÊNG (người nhận tự Dispose bản của mình), để
                         // nhiều nơi cùng nghe (xem trước, chạy đồ thị...) mà không Dispose nhầm ảnh của nhau.
                         var handlers = OnImageGrabbed;
@@ -701,6 +708,71 @@ namespace Communication.Camera
                 if (wasGrabbing) StartGrabbing();
             }
         }
+        /// <summary>
+        /// Bật strobe trên chân output nối đèn để đèn chớp theo MỖI lần phơi sáng (Liên tục, Software và Hardware trigger).
+        /// Không bật thì đèn chỉ sáng khi chạy Liên tục/Live (nếu được bật từ chỗ khác), chụp bằng trigger sẽ ra ảnh tối.
+        /// Áp lại mỗi lần kết nối nên không phụ thuộc UserSet trong camera. Trả về false nếu camera không nhận StrobeEnable.
+        /// </summary>
+        public bool ConfigureStrobe()
+        {
+            string line = StrobeLine?.Trim() ?? "";
+            if (line.Length == 0 || line == "Không dùng") return true;
+
+            // Chân đang dùng nhận Hardware trigger thì không được đổi sang Strobe (sẽ mất trigger)
+            if (string.Equals(line, HardwareLine?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                LastError = $"{line} đang là chân nhận Hardware trigger, không dùng làm chân đèn được. " +
+                            "Chọn chân đèn khác (xem trong MVS đèn nối chân nào) hoặc chọn \"Không dùng\".";
+                OnError?.Invoke(this, LastError);
+                return false;
+            }
+
+            bool wasGrabbing = _isGrabbing;
+            StopGrabbing();   // đang chụp thì một số camera khóa tham số I/O
+            try
+            {
+                lock (_lockObj)
+                {
+                    if (_hAcqHandle == null) { LastError = "Camera chưa kết nối"; return false; }
+                    try
+                    {
+                        // LineSelector phải đặt trước: các tham số bên dưới áp cho line đang chọn
+                        HOperatorSet.SetFramegrabberParam(_hAcqHandle, "LineSelector", line);
+                        TrySet("LineMode", "Strobe");                    // chân chỉ-output thì đã là Strobe, đặt lỗi cũng bỏ qua
+                        TrySet("LineInverter", "false");
+                        TrySet("LineSource", "ExposureStartActive");
+                        TrySet("StrobeLineDelay", 0);
+                        TrySet("StrobeLinePreDelay", 0);
+                        TrySet("StrobeLineDuration", Math.Max(0, StrobeDurationUs));
+                        HOperatorSet.SetFramegrabberParam(_hAcqHandle, "StrobeEnable", "true");
+                    }
+                    catch (HalconException ex)
+                    {
+                        LastError = $"Không bật được strobe trên {line}: {ex.Message}. " +
+                                    $"LineSelector {ReadParam("LineSelector_values")}, LineSource {ReadParam("LineSource_values")}";
+                        OnError?.Invoke(this, LastError);
+                        return false;
+                    }
+
+                    // Đọc lại để chắc camera đã nhận
+                    string enabled = ReadParam("StrobeEnable").Trim('"');
+                    System.Diagnostics.Debug.WriteLine($"Strobe {line}: StrobeEnable={enabled}, LineSource={ReadParam("LineSource")}, Duration={ReadParam("StrobeLineDuration")}");
+                    if (!(enabled.Equals("true", StringComparison.OrdinalIgnoreCase) || enabled == "1"))
+                    {
+                        LastError = $"Đặt StrobeEnable trên {line} nhưng camera trả về '{enabled}'";
+                        OnError?.Invoke(this, LastError);
+                        return false;
+                    }
+                }
+                LastError = string.Empty;
+                return true;
+            }
+            finally
+            {
+                if (wasGrabbing) StartGrabbing();
+            }
+        }
+
         /// <summary>Chọn TriggerSelector chụp 1 khung. Camera không có selector (đời cũ) thì bỏ qua.</summary>
         private void SelectFrameTrigger()
         {
