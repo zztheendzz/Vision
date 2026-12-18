@@ -376,7 +376,7 @@ namespace Communication.Camera
 
                     if (image != null && image.IsInitialized())
                     {
-
+     
                         // Mỗi người nhận sự kiện được một bản Clone RIÊNG (người nhận tự Dispose bản của mình), để
                         // nhiều nơi cùng nghe (xem trước, chạy đồ thị...) mà không Dispose nhầm ảnh của nhau.
                         var handlers = OnImageGrabbed;
