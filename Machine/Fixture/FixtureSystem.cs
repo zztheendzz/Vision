@@ -123,8 +123,9 @@ namespace Machine.Fixture
         }
 
         /// <summary>Bắt tay robot – khuôn cho một lần bật tự động (AutoController bật / tắt).</summary>
-        public FixtureHandshake CreateHandshake(Action<string> log)
-            => new(_catalog, _manager, () => Enabled, Jobs, _invoke, log);
+        /// <param name="confirm">Hỏi người dùng Có / Không (vd PLC báo khuôn trống sau khi robot bỏ hàng); gọi trên luồng giao diện.</param>
+        public FixtureHandshake CreateHandshake(Func<string, bool> confirm, Action<string> log)
+            => new(_catalog, _manager, () => Enabled, Jobs, _invoke, confirm, log);
 
         public void Dispose() => Inbound.Dispose();
     }

@@ -65,7 +65,6 @@ namespace Machine.Fixture
         public string Side => Config.GetString("Side").Trim().ToUpperInvariant() == "B" ? "B" : "A";
 
         /// <summary>Khuôn có cảm biến báo có hàng không. Không có thì dùng bit 'robot đặt xong' thay cho CHECKSENSOR.</summary>
-        public bool HasSensor => Config.GetString("HasSensor") != "false";
 
         /// <summary>Chế độ đóng/mở đang chọn (1 trong 3, chung cho mọi khuôn).</summary>
         public string OpenMode
@@ -105,8 +104,6 @@ namespace Machine.Fixture
         /// <summary>Tín hiệu cửa khuôn app đã ghi thành công cho PLC gần nhất.</summary>
         public DoorSignal Door { get; private set; } = DoorSignal.Closed;
 
-        /// <summary>Khuôn không cảm biến: robot đã báo đặt hàng vào (bit M740) kể từ lần mở gần nhất.</summary>
-        public bool RobotPlaced { get; set; }
 
         /// <summary>Đang chạy một lệnh (không gửi chồng lệnh).</summary>
         public bool Busy { get; private set; }
@@ -135,7 +132,7 @@ namespace Machine.Fixture
         // ---------- Lỗi chờ xử lý (chạy tự động) ----------
 
         /// <summary>
-        /// Khuôn bị loại khỏi chạy tự động vì lỗi lúc xử lý M739 / M740 (đóng không được, kiểm hàng sai...). null = bình thường.
+        /// Khuôn bị loại khỏi chạy tự động vì lỗi lúc xử lý M740 (đóng không được, kiểm hàng sai...). null = bình thường.
         /// Trong lúc lỗi: app báo PLC 0 (không được vào), không tự mở / đóng / START khuôn này; các khuôn khác chạy bình thường.
         /// Người xử lý xong bấm RESET khuôn (ASK trả lời được) thì khuôn được dùng lại.
         /// </summary>
@@ -164,7 +161,6 @@ namespace Machine.Fixture
         {
             OpenFaulted = false;
             IsOpen = open;
-            if (open) RobotPlaced = false;   // vừa mở: chờ robot đặt hàng mới (mã đã xong chỉ được gỡ khi robot báo gắp ra, bit M739)
             StateText = open ? "Đang mở" : "Đang đóng";
             Notify();
         }
@@ -251,6 +247,7 @@ namespace Machine.Fixture
                     var targets = command == FixtureCommand.CloseAll ? AllFixtures().ToList() : new List<FixtureUnit> { this };
                     foreach (var d in targets)
                     {
+                        if (d.Door == DoorSignal.Closed) continue;   // đã là 0 (app ghi, hoặc robot đã tự reset sau khi đọc)
                         string? zero = await d.PublishDoorAsync(DoorSignal.Closed, "trước khi đóng");
                         if (zero == null) continue;
                         if (automatic)
@@ -519,7 +516,6 @@ namespace Machine.Fixture
         /// </summary>
         public async Task<(bool? HasGoods, string? Error)> CheckGoodsAsync()
         {
-            if (!HasSensor) return (null, "khuôn không có cảm biến");
             if (Transport is not { } transport) return (null, "chưa kết nối khuôn này");
             if (!await WaitIdleAsync()) return (null, "khuôn đang bận lệnh khác");
 
@@ -549,7 +545,7 @@ namespace Machine.Fixture
                     return OpenBlockReason();
 
                 case FixtureCommand.Close:
-                    if (HasSensor) await SendCommandAsync(transport, FixtureCommand.CheckSensor);   // lấy hiện trạng hàng trước khi đóng
+                    // Có hàng hay không lấy theo bit có hàng PLC (M1001) đã đọc / người dùng xác nhận trước đó
                     return FixtureInterlock.CloseBlockReason(this);
 
                 case FixtureCommand.OpenAll:
@@ -573,9 +569,7 @@ namespace Machine.Fixture
                         foreach (var d in AllFixtures())
                         {
                             if (d.IsOpen == false) continue;
-                            if (d.Transport is not { } t)
-                                return $"{d.Name}: chưa kết nối, không kiểm được có hàng";
-                            if (d.HasSensor) await d.SendCommandAsync(t, FixtureCommand.CheckSensor);
+                            await d.ReadPlcGoodsAsync();
                             string? r = FixtureInterlock.CloseBlockReason(d);
                             if (r != null) return r;
                         }
@@ -646,7 +640,7 @@ namespace Machine.Fixture
             int have = r.Slots.Count(x => x);
             SensorText = have == 0 ? "Không có hàng" : have == r.Slots.Length ? "Có hàng" : $"Có hàng {have}/{r.Slots.Length}";
             SetMessage($"CHECKSENSOR: {SensorText} ({reply})");
-            _ = WriteSampleBitsAsync(r.Slots);
+            _ = ComparePlcGoodsAsync(r.Slots);
         }
 
         /// <summary>
@@ -784,26 +778,85 @@ namespace Machine.Fixture
             }
         }
 
-        /// <summary>Ghi cờ "có bản" của từng slot (1 = có bản) vào bit riêng của slot đó.</summary>
-        private async Task WriteSampleBitsAsync(bool[] hasSample)
+        // ---------- Bit có hàng (PLC báo, app CHỈ ĐỌC) ----------
+
+        /// <summary>
+        /// Đọc bit có hàng của từng slot (mặc định M1001...) do PLC báo; app không bao giờ ghi bit này.
+        /// Cập nhật slot.HasSample. Trả về (true = có hàng ở ít nhất một slot / false = trống, null) hoặc (null, lý do).
+        /// </summary>
+        public async Task<(bool? HasGoods, string? Error)> ReadPlcGoodsAsync()
+        {
+            var values = await ReadPlcSampleBitsAsync();
+            if (values.Error != null) return (null, values.Error);
+            for (int i = 0; i < _slots.Count; i++) _slots[i].HasSample = values.Bits![i];
+            int have = values.Bits!.Count(x => x);
+            SensorText = have == 0 ? "PLC: trống" : have == values.Bits!.Length ? "PLC: có hàng" : $"PLC: có hàng {have}/{values.Bits!.Length}";
+            Notify();
+            return (have > 0, null);
+        }
+
+        /// <summary>Đọc bit có hàng từng slot từ PLC. Không ghi gì.</summary>
+        private async Task<(bool[]? Bits, string? Error)> ReadPlcSampleBitsAsync()
         {
             try
             {
                 var plc = _manager.PlcFor(Config);
-                if (plc == null) return;
+                if (plc == null) return (null, "chưa có PLC kết nối");
 
-                var addresses = SlotAddressing.Resolve(Config.GetString("HasSampleBit"), hasSample.Length, out _);
+                var addresses = SlotAddressing.Resolve(Config.GetString("HasSampleBit"), _slots.Count, out string? warning);
+                var bits = new bool[_slots.Count];
                 for (int i = 0; i < addresses.Length; i++)
                 {
-                    if (addresses[i] == null) continue;
-                    await plc.WriteBitAsync(addresses[i]!, hasSample[i]);
-                    ReportPlc($"Slot {i + 1}: ghi bit có bản {addresses[i]} = {(hasSample[i] ? 1 : 0)}");
+                    if (addresses[i] == null)
+                        return (null, $"slot {i + 1} chưa có bit có hàng" + (warning != null ? $" ({warning})" : ""));
+                    bits[i] = await plc.ReadBitAsync(addresses[i]!);
                 }
+                return (bits, null);
             }
             catch (Exception ex)
             {
-                ReportPlc("Lỗi ghi bit có bản: " + ex.Message);
+                return (null, "lỗi đọc bit có hàng: " + ex.Message);
             }
+        }
+
+        /// <summary>Người dùng xác nhận có hàng / trống (PLC báo khác thực tế). Chỉ cập nhật trạng thái trong app.</summary>
+        public void SetGoodsByUser(bool hasGoods)
+        {
+            foreach (var slot in _slots) slot.HasSample = hasGoods;
+            SensorText = hasGoods ? "Có hàng (người dùng xác nhận)" : "Trống (người dùng xác nhận)";
+            Log("INFO", $"Người dùng xác nhận khuôn {(hasGoods ? "CÓ HÀNG" : "TRỐNG")}");
+            Notify();
+        }
+
+        /// <summary>
+        /// Ghi nhận tín hiệu cửa mà KHÔNG ghi PLC: robot / PLC đã tự đổi thanh ghi kết quả (robot đọc xong thì reset về 0),
+        /// hoặc khuôn vẫn mở sau khi robot gắp ra (robot bỏ hàng mới vào luôn).
+        /// </summary>
+        public void MarkDoor(DoorSignal door, string why)
+        {
+            if (Door == door) return;
+            Door = door;
+            ReportPlc($"Ghi nhận (không ghi PLC): {(door == DoorSignal.Empty ? "khuôn MỞ, trống, chờ robot bỏ hàng" : door == DoorSignal.Results ? "khuôn MỞ, có kết quả" : "không được vào")}, {why}");
+            Notify();
+        }
+
+        /// <summary>CHECKSENSOR (khuôn báo) so với bit có hàng PLC: khác nhau thì cảnh báo và LẤY THEO PLC.</summary>
+        private async Task ComparePlcGoodsAsync(bool[] fromFixture)
+        {
+            var plc = await ReadPlcSampleBitsAsync();
+            if (plc.Error != null)
+            {
+                Log("LỖI", "So CHECKSENSOR với PLC: " + plc.Error);
+                return;
+            }
+            bool differ = false;
+            for (int i = 0; i < _slots.Count && i < fromFixture.Length; i++)
+            {
+                if (plc.Bits![i] == fromFixture[i]) continue;
+                differ = true;
+                Log("CẢNH BÁO", $"Slot {i + 1}: CHECKSENSOR báo {(fromFixture[i] ? "có hàng" : "trống")} nhưng PLC báo {(plc.Bits[i] ? "có hàng" : "trống")}: lấy theo PLC");
+            }
+            if (differ) await ReadPlcGoodsAsync();
         }
     }
 }

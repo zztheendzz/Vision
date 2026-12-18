@@ -5,7 +5,7 @@ namespace Machine.Fixture
 {
     /// <summary>
     /// Khóa an toàn đóng / mở khuôn (chỉ áp cho chạy tự động; bấm tay không bị chặn).
-    ///  Đóng: chỉ khi khuôn đang mở và có hàng (khuôn có cảm biến: CHECKSENSOR; không cảm biến: robot đã báo đặt hàng).
+    ///  Đóng: chỉ khi khuôn đang mở và có hàng (bit có hàng PLC M1001, hoặc người dùng xác nhận).
     ///  Mở:   không mở khi có slot đang test (BUSY) hoặc mã chưa có kết quả cuối; khuôn kề vừa lỗi khi mở thì không mở.
     ///  Chế độ khuôn chồng: khuôn trên không mở khi khuôn ngay dưới đang mở (hoặc chưa rõ) - va chạm robot.
     ///  Chế độ 2 bên A/B: mỗi bên 1 khuôn mở. Chế độ 1 khuôn: toàn hệ thống 1 khuôn mở.
@@ -16,9 +16,7 @@ namespace Machine.Fixture
         public static string? CloseBlockReason(FixtureUnit u)
         {
             if (u.IsOpen == false) return $"{u.Name}: khuôn đang đóng rồi";
-            if (!u.HasSensor)
-                return u.RobotPlaced ? null : $"{u.Name}: khuôn không có cảm biến, chưa nhận tín hiệu robot đặt hàng xong, không được đóng";
-            if (u.Slots.All(x => x.HasSample == null)) return $"{u.Name}: chưa biết có hàng không (kiểm sensor chưa được)";
+            if (u.Slots.All(x => x.HasSample == null)) return $"{u.Name}: chưa biết có hàng không (chưa đọc được bit có hàng PLC)";
             if (!u.Slots.Any(x => x.HasSample == true)) return $"{u.Name}: không có hàng, không được đóng";
             return null;
         }

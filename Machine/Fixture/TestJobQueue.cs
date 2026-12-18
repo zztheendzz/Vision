@@ -53,7 +53,7 @@ namespace Machine.Fixture
     ///    gửi một lần "START:&lt;mã&gt;" tới khuôn N (không chờ trả lời, không gửi lại).
     ///  - Khuôn báo kết quả: BUSY = đang test; PASS / FAIL... = xong; REPAIR = coi như chưa test, mã bị bỏ (sản phẩm quét lại khi test lại).
     ///  - Chưa có kết quả cuối thì không mở khuôn (khóa an toàn lúc chạy tự động).
-    ///  - Khuôn báo xong (PASS / FAIL / REPAIR...): app tự mở khuôn cho robot gắp ra; robot gắp xong báo M739, app kiểm trống rồi gỡ bản ghi.
+    ///  - Khuôn báo xong (PASS / FAIL / REPAIR...): app tự mở khuôn cho robot gắp ra; robot gắp xong (bit có hàng PLC về 0), app kiểm trống rồi gỡ bản ghi.
     /// Mọi thay đổi ghi xuống file ngay (ghi tạm rồi đổi tên) để mất điện / app sập vẫn đọc lại được.
     /// Khi bật: hỏi STATE từng khuôn, kết quả quyết định bước tiếp; khuôn không trả lời thì giữ nguyên, đánh dấu cần kiểm tra.
     /// Hàng đợi đọc từ file chưa dùng được cho đến khi người dùng xác nhận.
@@ -74,7 +74,7 @@ namespace Machine.Fixture
         private List<QueuedCode> _queue = new();
         private List<FixtureJob> _jobs = new();
 
-        // Khuôn đã test xong (PASS / FAIL / REPAIR...), hàng còn bên trong, chờ app mở và robot gắp ra. Hết khi robot báo gắp ra (M739).
+        // Khuôn đã test xong (PASS / FAIL / REPAIR...), hàng còn bên trong, chờ app mở và robot gắp ra. Hết khi robot báo gắp ra (bit có hàng PLC về 0).
         private readonly HashSet<int> _needPickOut = new();
 
         /// <summary>Có thay đổi (hàng đợi hoặc trạng thái): cửa sổ hiển thị tự làm mới. Có thể bắn từ luồng nền.</summary>
@@ -302,7 +302,7 @@ namespace Machine.Fixture
             Changed?.Invoke();
         }
 
-        /// <summary>Robot báo đã gắp hàng ra khỏi khuôn (M739) và khuôn đã kiểm trống: gỡ bản ghi đã xong, khuôn trở thành khuôn trống.</summary>
+        /// <summary>Robot đã gắp hàng ra khỏi khuôn (bit có hàng PLC về 0): gỡ bản ghi đã xong, khuôn trở thành khuôn trống.</summary>
         public void OnPickedOut(int fixtureNo)
         {
             bool stillActive = false;

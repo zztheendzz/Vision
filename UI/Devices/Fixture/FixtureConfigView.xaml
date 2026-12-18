@@ -235,15 +235,6 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
 
-                    <DataGridTemplateColumn Header="Cảm biến" Width="66">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <CheckBox IsChecked="{Binding FieldMap[HasSensor].BoolValue}" HorizontalAlignment="Center"
-                                          ToolTip="Khuôn có cảm biến báo có hàng. Bỏ tick: dựa vào bit 'robot đặt xong' (M740)." />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
                     <DataGridTemplateColumn Header="Dưới" Width="46">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

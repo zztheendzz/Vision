@@ -95,7 +95,7 @@ namespace UI.Run
         public bool IsAutoRunning => _autoCtl.IsRunning;
 
         /// <summary>
-        /// Cấu hình khuôn test; đặt thì chạy tự động còn chạy thêm bắt tay robot–khuôn (bit M739 / M740).
+        /// Cấu hình khuôn test; đặt thì chạy tự động còn chạy thêm bắt tay robot–khuôn (bit M740 / D642, bit có hàng M1001).
         /// </summary>
         public DeviceConfigViewModel? FixtureRoot { get; set; }
 
@@ -587,7 +587,7 @@ namespace UI.Run
         /// Bắt tay robot – khuôn cho lượt tự động này (null nếu chưa nối danh sách thiết bị); Machine.Fixture.FixtureSystem tạo.
         /// Dừng vì lỗi thì AutoController báo qua Faulted.
         /// </summary>
-        private FixtureHandshake? CreateFixtureHandshake() => FixtureRoot?.Fixtures.CreateHandshake(PostLog);
+        private FixtureHandshake? CreateFixtureHandshake() => FixtureRoot?.Fixtures.CreateHandshake(_dialogs.Confirm, PostLog);
 
         /// <summary>Tắt tự động: chờ lượt đang chạy xong (VisionCycle lo), tắt bắt tay khuôn. Gọi trên UI thread.</summary>
         private async Task StopAutoAsync(string message)

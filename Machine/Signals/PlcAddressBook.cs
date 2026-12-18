@@ -24,7 +24,7 @@ namespace Machine.Signals
                 if (!list.Contains(name)) list.Add(name);
             }
 
-            // Cài đặt chung theo loại thiết bị (ví dụ bắt tay robot – khuôn M739 / M740 / D642)
+            // Cài đặt chung theo loại thiết bị (ví dụ bắt tay robot – khuôn M740 / D642)
             foreach (var schema in DeviceSchemas.All)
                 foreach (var f in schema.GroupFields.Where(f => f.Kind == FieldKind.Address))
                     Add(catalog.GetGroupValueOrDefault(schema.Type, f.Key), Short(f.Label));

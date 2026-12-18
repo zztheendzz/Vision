@@ -6,7 +6,7 @@ namespace Machine.Signals
 {
     /// <summary>
     /// Chọn PLC chính của máy: MỘT chỗ dùng chung cho vòng vision (D600, bit chụp M310, bit OK / NG theo FOV), ghi độ bù (D80–D87),
-    /// bắt tay robot – khuôn (M739, M740, D642) và ghi độ bù khi chụp cố định.
+    /// bắt tay robot – khuôn (M740, D642, bit có hàng M1001) và ghi độ bù khi chụp cố định.
     /// Trước đây vòng vision và bắt tay khuôn lấy PLC đầu tiên đang nối, còn ghi độ bù lấy "PLC nguồn" của robot:
     /// máy có 2 PLC thì có thể đọc FOV ở PLC này mà ghi độ bù sang PLC kia.
     ///
