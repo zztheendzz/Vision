@@ -161,9 +161,6 @@ namespace Communication.Common.Config
                     Choice("ColorSpace", "Không gian màu", "Mono", new[] { "Mono", "RGB" }, "Ảnh"),
                     Choice("Trigger", "Kiểu trigger", "Liên tục", new[] { "Liên tục", "Software", "Hardware" }, "Ảnh"),
                     Choice("TriggerLine", "Line trigger phần cứng", "Line0", new[] { "Line0", "Line1", "Line2", "Line3" }, "Ảnh"),
-                    // Đèn nối vào chân output (strobe) của camera: bật strobe để đèn chớp theo mỗi lần phơi sáng (cả Hardware/Software trigger)
-                    Choice("StrobeLine", "Line output đèn (strobe)", "Line1", new[] { "Không dùng", "Line1", "Line2", "Line3" }, "Ảnh"),
-                    Int("StrobeDurationUs", "Độ dài xung đèn (µs)", 0, 0, 1_000_000, "Ảnh"),
                     Choice("PixelFormat", "Định dạng pixel", "Mono8", new[] { "Mono8", "Mono12", "BayerRG8", "RGB8" }, "Ảnh"),
                     Int("HeartbeatMs", "Heartbeat (ms)", 3000, 100, 600000, "GigE"),
                     Int("PacketSize", "Packet size (B)", 1500, 576, 16000, "GigE"),
