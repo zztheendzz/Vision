@@ -35,6 +35,7 @@ namespace Vision.Runtime
             return !any ? QrState.None : allRead ? QrState.Read : QrState.Failed;
         }
 
+        /// <summary>Tạo bản ghi một lượt chạy: kết luận, thông báo, giá trị đo và tóm tắt từng node.</summary>
         public static CycleRecord Build(
             VisionGraph graph, GraphRunResult run, long id, DateTime startedAt, long durationMs,
             RunMode mode, string? productCode = null, string? extraMessage = null)
@@ -46,6 +47,7 @@ namespace Vision.Runtime
                                    CollectValues(graph, run), BuildNodeLines(graph, run));
         }
 
+        /// <summary>Kết luận lượt chạy: node lỗi cấu hình/hệ thống → Error; node không có kết quả (trừ ReadCode) → NG; còn lại → OK.</summary>
         public static (RunVerdict Verdict, string Message) Evaluate(VisionGraph graph, GraphRunResult run)
         {
             string? noResultMessage = null;
@@ -87,6 +89,7 @@ namespace Vision.Runtime
             return values;
         }
 
+        /// <summary>Tóm tắt từng node thành một dòng chữ (trạng thái + thông báo) để lưu lịch sử.</summary>
         public static IReadOnlyList<string> BuildNodeLines(VisionGraph graph, GraphRunResult? run)
         {
             if (run == null) return Array.Empty<string>();

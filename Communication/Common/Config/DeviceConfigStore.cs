@@ -18,6 +18,7 @@ namespace Communication.Common.Config
         /// <summary>Điều cần báo người dùng sau lần Load gần nhất (file cũ bị thay, mục được sửa...).</summary>
         public List<string> LoadNotes { get; } = new();
 
+        /// <summary>Tạo bộ lưu cấu hình thiết bị. Mặc định file %AppData%\VisionGraph\devices.json.</summary>
         public DeviceConfigStore(string? filePath = null)
         {
             FilePath = filePath ?? Path.Combine(
@@ -25,6 +26,7 @@ namespace Communication.Common.Config
                 "VisionGraph", "devices.json");
         }
 
+        /// <summary>Đọc file cấu hình thiết bị. Chưa có file thì dùng cấu hình mặc định; file hỏng thì giữ bản sao .bak rồi dùng mặc định (ghi chú vào LoadNotes).</summary>
         public DeviceCatalog Load()
         {
             LoadNotes.Clear();
@@ -54,6 +56,7 @@ namespace Communication.Common.Config
             }
         }
 
+        /// <summary>File cấu hình không đọc được: sao lưu thành .bak, ghi chú lý do và trả cấu hình mặc định.</summary>
         private DeviceCatalog ReplaceUnreadable(string reason)
         {
             string backup = FilePath + ".bak";
@@ -62,6 +65,7 @@ namespace Communication.Common.Config
             return DeviceCatalog.CreateDefault();
         }
 
+        /// <summary>Lưu cấu hình thiết bị: ghi ra file tạm rồi thay file thật, để mất điện giữa chừng không làm hỏng file cũ.</summary>
         public void Save(DeviceCatalog catalog)
         {
             catalog.FormatVersion = DeviceCatalog.CurrentVersion;

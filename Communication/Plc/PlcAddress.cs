@@ -26,6 +26,7 @@ namespace Communication.Plc
 
         public bool IsHex => HexDevices.Contains(Device);
 
+        /// <summary>Đọc chữ địa chỉ PLC (vd "M310", "D600", "X1F") thành PlcAddress. Sai định dạng thì trả false và ghi lý do vào error.</summary>
         public static bool TryParse(string? text, out PlcAddress address, out string? error)
         {
             address = default;
@@ -70,6 +71,7 @@ namespace Communication.Plc
             return true;
         }
 
+        /// <summary>Ghi lại địa chỉ thành chữ, vd "D600" (thiết bị X/Y viết số dạng hex).</summary>
         public override string ToString()
             => Device + (IsHex ? Number.ToString("X", CultureInfo.InvariantCulture)
                                : Number.ToString(CultureInfo.InvariantCulture));

@@ -22,6 +22,7 @@ namespace Vision.Tools.Abstractions
         IReadOnlyList<PortDef> Outputs,
         IReadOnlyList<ParamDef> Parameters)
     {
+        /// <summary>Tạo một đối tượng tool mới theo kiểu đã đăng ký.</summary>
         public IVisionTool Create() => (IVisionTool)Activator.CreateInstance(ToolType)!;
     }
 }

@@ -26,6 +26,7 @@ namespace Vision.Calibration
         public double MarkOffsetYMm { get; set; }
         public double RotationRmsMm { get; set; }
 
+        /// <summary>Đổi dữ liệu đã lưu thành ma trận Affine2D (kiểm phiên bản và đủ 6 số).</summary>
         public Affine2D ToAffine()
         {
             if (FormatVersion != 1) throw new InvalidDataException($"Không hỗ trợ FormatVersion {FormatVersion}");
@@ -39,6 +40,7 @@ namespace Vision.Calibration
     {
         private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
+        /// <summary>Đọc file hiệu chuẩn và kiểm tra hợp lệ ngay.</summary>
         public static CalibrationData Load(string path)
         {
             var data = JsonSerializer.Deserialize<CalibrationData>(File.ReadAllText(path), Options)
@@ -47,6 +49,7 @@ namespace Vision.Calibration
             return data;
         }
 
+        /// <summary>Lưu file hiệu chuẩn (ghi file tạm rồi thay, tránh hỏng file khi mất điện).</summary>
         public static void Save(CalibrationData data, string path)
         {
             string? dir = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -58,6 +61,7 @@ namespace Vision.Calibration
             else File.Move(temp, path);
         }
 
+        /// <summary>Tính ma trận hiệu chuẩn từ các cặp điểm pixel – robot, kèm sai số RMS và sai số lớn nhất.</summary>
         public static CalibrationData Create(IReadOnlyList<CalibrationPoint> points)
         {
             var affine = Affine2D.Fit(points, out double rms, out double maxError);

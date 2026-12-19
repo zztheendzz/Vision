@@ -17,7 +17,9 @@ namespace Communication.Common.Config
         /// <summary>Thuộc tính riêng của từng thiết bị.</summary>
         public IReadOnlyList<FieldDef> DeviceFields { get; init; } = Array.Empty<FieldDef>();
 
+        /// <summary>Tìm định nghĩa ô cấu hình chung (theo loại thiết bị) theo khóa. Không có thì null.</summary>
         public FieldDef? FindGroup(string key) => GroupFields.FirstOrDefault(f => f.Key == key);
+        /// <summary>Tìm định nghĩa ô cấu hình riêng của từng thiết bị theo khóa. Không có thì null.</summary>
         public FieldDef? FindDevice(string key) => DeviceFields.FirstOrDefault(f => f.Key == key);
     }
 
@@ -66,20 +68,24 @@ namespace Communication.Common.Config
         public const string ScanTcp = "Quét dải IP (TCP)";
         public const string ScanUdp = "Broadcast (UDP)";
 
+        /// <summary>Tạo ô nhập chữ.</summary>
         private static FieldDef Txt(string key, string label, string def = "", string section = "", string hint = "")
             => new(key, label, FieldKind.Text, def, section, Hint: hint);
         /// <summary>Ô chung cho mọi loại thiết bị: sau bao lâu tự nối lại khi mất kết nối (0 = không tự nối).</summary>
         public const string KeyReconnectSec = "ReconnectSec";
+        /// <summary>Tạo ô "Tự nối lại sau (giây)" dùng chung cho mọi loại thiết bị.</summary>
         private static FieldDef ReconnectField(int seconds = 5)
             => Int(KeyReconnectSec, "Tự nối lại sau (giây, 0 = tắt)", seconds, 0, 3600, "Chung",
                    "Thiết bị mất kết nối, hoặc kết nối (lúc mở app / bấm Kết nối) không được, thì sau chừng này giây tự thử lại, lặp lại tới khi nối được. Bấm Ngắt kết nối hoặc bỏ tick Bật thì không tự nối.");
 
         /// <summary>Ô chung cho mọi loại thiết bị: mở app thì tự kết nối các thiết bị đang Bật.</summary>
         public const string KeyAutoConnect = "AutoConnectOnStart";
+        /// <summary>Tạo ô "Tự kết nối khi mở app" dùng chung cho mọi loại thiết bị.</summary>
         private static FieldDef AutoConnectField()
             => new(KeyAutoConnect, "Tự kết nối khi mở app", FieldKind.Bool, "true", "Chung",
                    Hint: "Mở app thì tự kết nối mọi thiết bị loại này đang Bật (thứ tự PLC → camera → máy quét → robot → khuôn). Không được thì tự thử lại theo 'Tự nối lại sau'. Robot chỉ kết nối, không chiếm quyền, không bật servo.");
 
+        /// <summary>Tạo ô nhập số nguyên có giới hạn nhỏ nhất / lớn nhất.</summary>
         private static FieldDef Int(string key, string label, int def, double min, double max, string section = "", string hint = "")
             => new(key, label, FieldKind.Integer, def.ToString(), section, Min: min, Max: max, Hint: hint);
         /// <summary>Các lệnh gửi khuôn test: khóa, tên hiển thị, mẫu gửi, mẫu trả lời 1 (OK/YES/OPENED), mẫu trả lời 2 (ERROR/NO/CLOSED).</summary>
@@ -132,19 +138,26 @@ namespace Communication.Common.Config
             }
         }
 
+        /// <summary>Tạo ô nhập số thực có giới hạn nhỏ nhất / lớn nhất.</summary>
         private static FieldDef Num(string key, string label, string def, double min, double max, string section = "", string hint = "")
             => new(key, label, FieldKind.Number, def, section, Min: min, Max: max, Hint: hint);
+        /// <summary>Tạo ô bật/tắt (lưu "true"/"false").</summary>
         private static FieldDef Bool(string key, string label, bool def, string section = "", string hint = "")
             => new(key, label, FieldKind.Bool, def ? "true" : "false", section, Hint: hint);
+        /// <summary>Tạo ô chọn trong danh sách cho sẵn.</summary>
         private static FieldDef Choice(string key, string label, string def, string[] choices, string section = "")
             => new(key, label, FieldKind.Choice, def, section, choices);
+        /// <summary>Tạo ô nhập địa chỉ PLC (vd M310, D600); giao diện sẽ kiểm tra định dạng.</summary>
         private static FieldDef Addr(string key, string label, string def, string section = "Bit / thanh ghi PLC")
             => new(key, label, FieldKind.Address, def, section);
+        /// <summary>Tạo ô nhập địa chỉ IP.</summary>
         private static FieldDef Ip(string key, string label, string def, string section = "Kết nối")
             => new(key, label, FieldKind.IpAddress, def, section);
+        /// <summary>Tạo ô ký tự kết thúc dòng (gõ \r \n \t \0).</summary>
         private static FieldDef Term(string key, string label, string def = @"\r\n")
             => new(key, label, FieldKind.Terminator, def, "Ký tự kết thúc", Hint: @"Gõ \r \n \t \0 hoặc \xHH");
 
+        /// <summary>Cho ô chỉ hiện khi Chế độ = Mitsubishi (ẩn khi chạy giả lập).</summary>
         private static FieldDef WhenMitsubishi(FieldDef f) => f with { ShowWhenKey = KeyMode, ShowWhenValue = Mitsubishi };
 
         public static readonly IReadOnlyList<DeviceTypeSchema> All = new List<DeviceTypeSchema>
@@ -348,6 +361,7 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
             [DeviceType.PC] = new[] { "ErrorBit" },
         };
 
+        /// <summary>Lấy bảng định nghĩa ô cấu hình của một loại thiết bị.</summary>
         public static DeviceTypeSchema For(DeviceType type) => All.First(s => s.Type == type);
     }
 }

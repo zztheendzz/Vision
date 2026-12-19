@@ -33,6 +33,7 @@ namespace Machine.Records
 
         public string BaseFolder { get; }
 
+        /// <summary>Tạo bộ lưu kết quả vào thư mục gốc cho trước.</summary>
         public ResultArchiver(string baseFolder) => BaseFolder = baseFolder;
 
         /// <summary>Trả về thư mục đã lưu vào.</summary>
@@ -149,8 +150,10 @@ namespace Machine.Records
             return window.DumpWindowImage();
         }
 
+        /// <summary>Bọc chữ trong dấu ngoặc kép cho file CSV (dấu " bên trong được nhân đôi).</summary>
         private static string Csv(string text) => "\"" + (text ?? "").Replace("\"", "\"\"") + "\"";
 
+        /// <summary>Đổi tên thành tên file hợp lệ (thay ký tự cấm bằng _, tối đa 40 ký tự).</summary>
         private static string Safe(string name)
         {
             foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');

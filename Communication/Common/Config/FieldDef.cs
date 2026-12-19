@@ -39,6 +39,7 @@ namespace Communication.Common.Config
     {
         private static readonly Regex AddressPattern = new(@"^[A-Za-z]{1,2}\d+$", RegexOptions.Compiled);
 
+        /// <summary>Ô này có hiện trên giao diện không: chỉ hiện khi ô điều kiện (ShowWhenKey) đang có giá trị ShowWhenValue.</summary>
         public bool IsVisible(Func<string, string> get)
             => ShowWhenKey == null || get(ShowWhenKey) == ShowWhenValue;
 

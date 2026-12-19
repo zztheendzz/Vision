@@ -29,12 +29,14 @@ namespace Vision.Tools.Locate
             new ParamDef("MaxArea", typeof(double), 99999999.0, Min: 0, Description: "Diện tích lớn nhất")
         };
 
+        /// <summary>Kiểm tra MinArea không lớn hơn MaxArea.</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
         {
             if (p.Get<double>("MinArea") > p.Get<double>("MaxArea"))
                 errors.Add("MinArea lớn hơn MaxArea");
         }
 
+        /// <summary>Tách vùng thành các đốm rời, giữ đốm có diện tích trong khoảng MinArea..MaxArea; trả vùng, số đốm và diện tích.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var region = input.Get<HRegion>("Region");

@@ -49,12 +49,14 @@ namespace Vision.Tools.Locate
             new ParamDef("FailIfEmpty", typeof(bool), true, Description: "Không có vùng nào thỏa thì báo không có kết quả (NG)")
         };
 
+        /// <summary>Kiểm tra Min không lớn hơn Max.</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
         {
             if (p.Get<double>("Min") > p.Get<double>("Max"))
                 errors.Add("Min lớn hơn Max");
         }
 
+        /// <summary>Chọn các đốm trong vùng có đặc trưng (diện tích, độ tròn...) nằm trong khoảng Min..Max.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var region = input.Get<HRegion>("Region");                  // chỉ mượn, không Dispose

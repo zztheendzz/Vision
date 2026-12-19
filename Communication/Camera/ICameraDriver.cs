@@ -32,7 +32,9 @@ namespace Communication.Camera
         /// <summary>Đổi chế độ trigger. false = không đổi được, xem LastError.</summary>
         bool SetTriggerMode(string mode);
 
+        /// <summary>Bắt đầu chụp liên tục (ảnh về qua sự kiện).</summary>
         void StartGrabbing();
+        /// <summary>Dừng chụp liên tục.</summary>
         void StopGrabbing();
     }
 }

@@ -14,6 +14,7 @@ namespace Machine.Run
     {
         private readonly DeviceManager _devices;
 
+        /// <summary>Tạo bộ chụp ảnh từ camera đang nối.</summary>
         public CameraCapture(DeviceManager devices) => _devices = devices;
 
         /// <param name="onlyCamera">Có tên (theo bảng FOV) thì chỉ chụp camera đó; rỗng / null = mọi camera đang nối.</param>

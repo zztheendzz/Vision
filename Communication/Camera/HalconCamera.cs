@@ -59,6 +59,7 @@ namespace Communication.Camera
         /// <summary>> 0: đang chụp liên tục mà quá chừng này giây không có ảnh thì coi là mất kết nối. 0 = không dùng (chế độ trigger).</summary>
 
 
+        /// <summary>Đánh dấu camera đã mất kết nối (chỉ làm một lần), ghi lý do và báo lỗi ra ngoài qua OnError.</summary>
         private void MarkLost(string reason)
         {
             if (_linkLost) return;
@@ -69,6 +70,7 @@ namespace Communication.Camera
 
         private static readonly string[] ProbeParams = { "Width", "Height", "PixelFormat", "ExposureTime" };
 
+        /// <summary>Chạy định kỳ: thử đọc một tham số của camera; đọc lỗi thì coi là mất kết nối (MarkLost). Đang bận việc khác thì bỏ qua lần này.</summary>
         private void WatchdogTick()
         {
             if (_linkLost || _disposed) return;
@@ -89,6 +91,7 @@ namespace Communication.Camera
             finally { System.Threading.Monitor.Exit(_lockObj); }
         }
 
+        /// <summary>Bật bộ hẹn giờ kiểm tra kết nối camera (watchdog), gọi WatchdogTick định kỳ. Bộ cũ (nếu có) bị hủy trước.</summary>
         private void StartWatchdog()
         {
 
@@ -101,6 +104,7 @@ namespace Communication.Camera
 
         public string Description => $"GigE Vision {DeviceId}" + (Warnings.Length > 0 ? " – " + Warnings : "");
 
+        /// <summary>Tạo camera rỗng, chưa gán thiết bị (dùng cho chế độ thiết kế / chưa cấu hình).</summary>
         public HalconCamera() { }
 
         /// <summary>Tạo camera từ cấu hình thiết bị (Thiết bị, Phơi sáng, Gain, Kiểu trigger).</summary>
@@ -115,10 +119,12 @@ namespace Communication.Camera
             FrameRate = ParseOptional(d.GetString("CamFrameRate"))
         };
 
+        /// <summary>Đổi chữ thành số thực; chữ trống, sai định dạng hoặc không hữu hạn thì trả null (không áp giá trị đó).</summary>
         private static double? ParseOptional(string? text)
             => double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)
                && double.IsFinite(v) ? v : null;
 
+        /// <summary>Tạo camera theo mã thiết bị (DeviceId). Để trống thì dùng "default" (camera đầu tiên HALCON tìm thấy).</summary>
         public HalconCamera(string deviceId) { DeviceId = string.IsNullOrWhiteSpace(deviceId) ? "default" : deviceId; }
 
         // ---- Phần nối với hệ thống cấu hình (IDeviceLink) ----
@@ -140,6 +146,7 @@ namespace Communication.Camera
         /// <summary>Ghi chú sau khi nối: tham số nào không áp dụng được (nối vẫn thành công).</summary>
         public string Warnings { get; private set; } = string.Empty;
 
+        /// <summary>Kết nối camera trên luồng nền: mở thiết bị, áp phơi sáng / gain / trigger đã lưu. Lỗi thì ném ngoại lệ kèm nội dung lỗi của HALCON.</summary>
         public Task ConnectAsync(CancellationToken ct = default) => Task.Run(() =>
         {
             LastError = string.Empty;
@@ -193,6 +200,7 @@ namespace Communication.Camera
             return found;
         }
 
+        /// <summary>Quét các camera GigE đang có trên mạng (qua HALCON). Trả về danh sách tên thiết bị; lỗi thì ghi vào error.</summary>
         public static List<string> ScanCameras(out string error)
         {
             error = null;
@@ -975,6 +983,7 @@ namespace Communication.Camera
             GC.SuppressFinalize(this);
         }
 
+        /// <summary>Giải phóng camera: ngắt kết nối và hủy tài nguyên HALCON. Chỉ chạy một lần (cờ _disposed).</summary>
         private void Dispose(bool disposing)
         {
             if (!_disposed)

@@ -40,6 +40,7 @@ namespace Vision.Tools.Locate
                 Description = "Tìm vật theo mẫu, trả vị trí và góc xoay so với ảnh mẫu")]
     public class FindShapeTool : StatefulToolBase, IRoiEditable
     {
+        /// <summary>Nội dung file .ref.json: vị trí chuẩn của vật lúc học mẫu.</summary>
         private sealed record ReferenceFile(double Row, double Column, double AngleDeg);
 
         // Mỗi FOV một file mẫu: giữ sẵn trong bộ nhớ để đổi FOV giữa các lượt không phải nạp lại từ đĩa
@@ -92,6 +93,7 @@ namespace Vision.Tools.Locate
             })
             .ToArray();
 
+        /// <summary>Kiểm tra ROI và các vùng xóa (EraseAreas, SketchErase) có đúng định dạng không.</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
         {
             RoiRegionFactory.Validate(p, errors);
@@ -111,8 +113,10 @@ namespace Vision.Tools.Locate
         // Mẫu được nạp lười trong Execute (xem ghi chú ở trên), nên Initialize không làm gì
         protected override void OnInitialize(ToolContext context) { }
 
+        /// <summary>Khi bỏ tài nguyên: giải phóng các mẫu đã nạp.</summary>
         protected override void OnRelease() => ReleaseCache();
 
+        /// <summary>Học mẫu (Teach) hoặc tìm vật (chạy) theo chế độ; tự tìm đường dẫn file mẫu theo FOV / thư mục công thức.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string template = input.Get<string>("ModelPath");
@@ -142,6 +146,7 @@ namespace Vision.Tools.Locate
 
         // ================= HỌC MẪU =================
 
+        /// <summary>Học mẫu: cắt ảnh theo ROI (trừ vùng xóa), tạo mẫu hình dạng, lưu file .shm và vị trí chuẩn .ref.json.</summary>
         private VisionToolResult Teach(
             VisionToolInput input, HImage image, HRegion? region, string path,
             double startRad, double extentRad, double greediness, ToolContext context)
@@ -269,6 +274,7 @@ namespace Vision.Tools.Locate
 
         // ================= TÌM =================
 
+        /// <summary>Tìm vật bằng mẫu đã học trong ảnh (hoặc trong Region nếu có). Không thấy → NoResult.</summary>
         private VisionToolResult Find(
             VisionToolInput input, HImage image, HRegion? region, string path,
             double startRad, double extentRad, double greediness, ToolContext context)
@@ -299,6 +305,7 @@ namespace Vision.Tools.Locate
             finally { limited?.Dispose(); }
         }
 
+        /// <summary>Tạo kết quả "thấy vật": vị trí, vị trí chuẩn, điểm khớp và hình viền để vẽ.</summary>
         private static VisionToolResult BuildFound(Loaded loaded, Pose2D poseValue, double score, ToolContext context, HRegion? searchRegion = null)
         {
             var pose = (Pose2D?)poseValue;
@@ -373,6 +380,7 @@ namespace Vision.Tools.Locate
 
         // ================= NẠP / LƯU MẪU =================
 
+        /// <summary>Nạp file mẫu (dùng lại bản đã nạp nếu file không đổi). Không có file thì báo "chưa học mẫu".</summary>
         private bool EnsureLoaded(string path, out Loaded? loaded, out string? error)
         {
             error = null;
@@ -407,19 +415,23 @@ namespace Vision.Tools.Locate
             return true;
         }
 
+        /// <summary>Bỏ mẫu đã nạp của một đường dẫn (vd sau khi học lại).</summary>
         private void Drop(string path)
         {
             if (_loaded.Remove(path, out var old)) old.Model.Dispose();
         }
 
+        /// <summary>Giải phóng mọi mẫu đã nạp.</summary>
         private void ReleaseCache()
         {
             foreach (var l in _loaded.Values) l.Model.Dispose();
             _loaded.Clear();
         }
 
+        /// <summary>Đường dẫn file vị trí chuẩn đi kèm file mẫu (thêm .ref.json).</summary>
         private static string ReferencePath(string modelPath) => modelPath + ".ref.json";
 
+        /// <summary>Lưu vị trí chuẩn của vật lúc học mẫu (ghi file tạm rồi thay).</summary>
         private static void WriteReference(string modelPath, Pose2D pose)
         {
             string target = ReferencePath(modelPath);
@@ -429,6 +441,7 @@ namespace Vision.Tools.Locate
             else File.Move(temp, target);
         }
 
+        /// <summary>Đọc vị trí chuẩn đã lưu; không có hoặc hỏng thì null.</summary>
         private static Pose2D? ReadReference(string modelPath)
         {
             try

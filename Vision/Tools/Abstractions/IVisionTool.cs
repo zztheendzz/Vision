@@ -18,6 +18,7 @@ namespace Vision.Tools.Abstractions
         /// <summary>Kiểm tra tham số (khoảng + quan hệ giữa các tham số). Trả danh sách lỗi, rỗng nếu hợp lệ.</summary>
         IReadOnlyList<string> Validate(VisionToolInput parameters);
 
+        /// <summary>Chạy tool với đầu vào và ngữ cảnh, trả kết quả (OK / NoResult / lỗi).</summary>
         VisionToolResult Run(VisionToolInput input, ToolContext context);
     }
 }

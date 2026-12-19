@@ -6,7 +6,9 @@ namespace Communication.Robot
     /// <summary>Kết quả gửi lệnh: Accepted = lệnh đã gửi không lỗi (chưa chắc robot đã chạy xong).</summary>
     public sealed record RobotReply(bool Accepted, string Raw, string? Error = null)
     {
+        /// <summary>Tạo trả lời "robot nhận lệnh" (kèm chữ gốc robot trả về, nếu có).</summary>
         public static RobotReply Ok(string raw = "") => new(true, raw);
+        /// <summary>Tạo trả lời "lệnh lỗi" kèm nội dung lỗi.</summary>
         public static RobotReply Fail(string error) => new(false, "", error);
     }
 

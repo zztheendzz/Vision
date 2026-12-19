@@ -21,6 +21,7 @@ namespace Machine.Calibration
         int SpeedPercent,            // tốc độ khi đi tới điểm chụp
         RobotPose? Reference);       // tư thế vật lúc dạy (hệ robot). null = chưa dạy: chỉ đo được, chưa tính được độ bù
 
+    /// <summary>Kết quả gắp theo một lần chụp cố định: thành công không, thông báo, vị trí vật và độ bù.</summary>
     public sealed record FixedShotResult(bool Success, string Message, RobotPose? Pose, RobotOffset? Offset);
 
     /// <summary>Hàm gửi độ bù đi (ghi vào thanh ghi PLC). Trả về (thành công, thông báo).</summary>
@@ -95,6 +96,7 @@ namespace Machine.Calibration
                 : Fail(error!);
         }
 
+        /// <summary>Đưa robot tới vị trí chụp (nếu có robot), chụp và đo vật, đổi ra tọa độ robot theo file hiệu chuẩn.</summary>
         private static async Task<(RobotPose? Pose, string? Error)> ShootAsync(
             IRobotDriver? robot, Func<CancellationToken, Task<Pose2D?>> measure,
             FixedShotOptions o, IProgress<string> progress, CancellationToken ct, Action<CaptureSample>? sample = null)
@@ -161,6 +163,7 @@ namespace Machine.Calibration
             return (robotPose, null);
         }
 
+        /// <summary>Chờ robot tới đúng điểm đích (đọc vị trí nhiều lần, phải ổn định 2 lần liên tiếp). Quá thời gian thì trả lỗi.</summary>
         private static async Task<string?> WaitArrivedAsync(IRobotDriver robot, RobotPoint target, char rzAxis, CancellationToken ct)
         {
             var deadline = DateTime.UtcNow + ArriveTimeout;
@@ -184,6 +187,7 @@ namespace Machine.Calibration
             return null;
         }
 
+        /// <summary>Tạo kết quả thất bại kèm lý do.</summary>
         private static FixedShotResult Fail(string message, RobotPose? pose = null) => new(false, message, pose, null);
     }
 }

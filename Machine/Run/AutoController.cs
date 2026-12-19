@@ -24,6 +24,7 @@ namespace Machine.Cycle
         private VisionCycle? _cycle;               // khác null = đang tự động (kể cả đang tắt dở)
         private FixtureHandshake? _fixtures;       // bắt tay robot – khuôn đang chạy cùng (null = máy không có / chưa đặt bit)
 
+        /// <summary>Tạo bộ điều khiển chạy tự động, dùng bộ quản lý thiết bị và hàm ghi log.</summary>
         public AutoController(DeviceManager devices, Action<string> log)
         {
             _devices = devices;
@@ -162,10 +163,14 @@ namespace Machine.Cycle
             catch { /* thoát app: bỏ qua */ }
         }
 
+        /// <summary>Chuyển sự kiện đổi trạng thái của vòng tự động ra ngoài.</summary>
         private void OnStateChanged(CycleState state) => StateChanged?.Invoke(state);
+        /// <summary>Chuyển sự kiện lỗi (dừng tự động) ra ngoài.</summary>
         private void OnFaulted(string reason) => Faulted?.Invoke(reason);
+        /// <summary>Chuyển thông báo (không dừng tự động) ra ngoài.</summary>
         private void OnNotice(string text) => Notice?.Invoke(text);
 
+        /// <summary>Bắt tay robot – khuôn bị dừng trong lúc đang tự động: báo lỗi để dừng tự động.</summary>
         private void OnFixturesStopped(string reason)
         {
             if (_cycle != null) Faulted?.Invoke("Bắt tay robot – khuôn đã dừng: " + reason);

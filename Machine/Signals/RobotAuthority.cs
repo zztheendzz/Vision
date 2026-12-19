@@ -10,6 +10,7 @@ namespace Machine.Signals
     /// </summary>
     public static class RobotAuthority
     {
+        /// <summary>Địa chỉ bit trả quyền robot cho PLC (ô IoEnaBit, vd M305) của robot này.</summary>
         private static string Bit(DeviceConfig robot) => robot.GetString("IoEnaBit").Trim();
 
         /// <summary>

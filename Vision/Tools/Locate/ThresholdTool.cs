@@ -26,12 +26,14 @@ namespace Vision.Tools.Locate
             new ParamDef("Min", typeof(double), 0.0,   Min: 0, Max: 255, Description: "Ngưỡng dưới"),
             new ParamDef("Max", typeof(double), 128.0, Min: 0, Max: 255, Description: "Ngưỡng trên")
         };
+        /// <summary>Kiểm tra Min không lớn hơn Max.</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
         {
             if (p.Get<double>("Min") > p.Get<double>("Max"))
                 errors.Add("Min lớn hơn Max");
         }
 
+        /// <summary>Lấy vùng điểm ảnh có độ xám trong khoảng Min..Max (chỉ trong Region nếu có nối).</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var image = input.Get<HImage>("Image");          // chỉ mượn

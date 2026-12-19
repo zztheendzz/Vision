@@ -20,11 +20,13 @@ namespace Vision.Core
 
         private static readonly Dictionary<string, Func<IReadOnlyList<string>>> Providers = new();
 
+        /// <summary>Đăng ký nguồn danh sách lựa chọn cho một tham số (vd danh sách tên camera).</summary>
         public static void Register(string key, Func<IReadOnlyList<string>> provider)
         {
             lock (Providers) Providers[key] = provider;
         }
 
+        /// <summary>Lấy danh sách lựa chọn của một tham số; chưa đăng ký hoặc lỗi thì danh sách rỗng.</summary>
         public static IReadOnlyList<string> Get(string key)
         {
             Func<IReadOnlyList<string>>? p;

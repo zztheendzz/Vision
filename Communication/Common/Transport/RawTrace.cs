@@ -14,6 +14,7 @@ namespace Communication.Common.Transport
         /// <summary>(nguồn, hướng "TX"/"RX", byte thô).</summary>
         public static event Action<string, string, byte[]>? Frame;
 
+        /// <summary>Phát dữ liệu thô đã gửi/nhận cho ai đang nghe (màn hình log byte). Không ai nghe hoặc rỗng thì bỏ qua.</summary>
         public static void Emit(string source, string direction, ReadOnlySpan<byte> data)
         {
             var handler = Frame;
@@ -37,6 +38,7 @@ namespace Communication.Common.Transport
             return sb.ToString();
         }
 
+        /// <summary>Đổi mảng byte thành chuỗi hex, vd "4F 4B 0D 0A".</summary>
         public static string Hex(ReadOnlySpan<byte> data)
         {
             var sb = new StringBuilder();

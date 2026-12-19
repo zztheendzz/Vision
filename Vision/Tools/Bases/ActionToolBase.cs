@@ -15,6 +15,7 @@ namespace Vision.Tools.Bases
     {
         public sealed override ToolKind Kind => ToolKind.Action;
 
+        /// <summary>Tool tác động ra ngoài: chỉ thật sự làm khi chạy thật (Live); chạy thử thì giả lập.</summary>
         private protected sealed override VisionToolResult RunCore(VisionToolInput input, ToolContext context)
         {
             if (context.Mode == RunMode.Live)

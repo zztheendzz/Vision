@@ -54,6 +54,7 @@ namespace Vision.Execution
 
         public VisionToolInput Seed { get; } = new();
 
+        /// <summary>Đặt dữ liệu mồi cho lượt chạy (vd ảnh camera) theo tên (viết nối tiếp được).</summary>
         public RunOptions SetSeed<T>(string key, T value)
         {
             Seed.Add(key, value);

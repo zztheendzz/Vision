@@ -77,6 +77,7 @@ namespace Machine.Cycle
         private (string Camera, HImage Image, long Tick)? _pending;
         private readonly SemaphoreSlim _frameSignal = new(0);
 
+        /// <summary>Tạo vòng chụp tự động: PLC, các camera, cài đặt tự động, bảng FOV, hàm xử lý ảnh và các hàm báo log / thông báo.</summary>
         public VisionCycle(
             IPlcDriver plc,
             IReadOnlyList<(string Name, ICameraDriver Camera)> cameras,
@@ -336,6 +337,7 @@ namespace Machine.Cycle
             }
         }
 
+        /// <summary>Bỏ ảnh đang chờ xử lý (nếu có) và giải phóng bộ nhớ ảnh.</summary>
         private void ClearPending() => TakePending()?.Image.Dispose();
 
         /// <summary>Bit chụp = 0: ảnh về đã lâu mà không có bit chụp thì bỏ (ảnh lạ / nhiễu trigger).</summary>
@@ -381,11 +383,12 @@ namespace Machine.Cycle
         // =====================================================================
         private async Task LoopAsync(CancellationToken ct)
         {
+            bool waitRelease = false;
             while (_accepting && !ct.IsCancellationRequested)
             {
                 bool capture;
                 try
-                {
+                {// đọc bit chụp từ plc 
                     capture = await _plc.ReadBitAsync(_settings.CaptureBit, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
@@ -395,15 +398,18 @@ namespace Machine.Cycle
                     break;
                 }
 
-                if (!capture)
+                if (!capture) waitRelease = false;
+
+                if (!capture||waitRelease)
                 {
-                    DropStrayFrame();
+                    DropStrayFrame();//bỏ các frame ảnh còn trong bộ nhớ lúc chưa có tín hiệu chụp
                     try { await Task.Delay(_settings.PollMs, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                     continue;
                 }
 
-                string? fatal = await RunOneAsync(ct).ConfigureAwait(false);
+                string? fatal = await RunOneAsync(ct).ConfigureAwait(false);// chụp và chạy 
+                waitRelease = true;
                 if (fatal != null)
                 {
                     Fault(fatal);
@@ -419,6 +425,7 @@ namespace Machine.Cycle
         {
             SetState(CycleState.Processing);
 
+            //tạo bộ đếm xử lý thời gian chạy vision
             var total = Stopwatch.StartNew();
             var sw = new Stopwatch();
             long msWait = 0, msFov = 0, msProcess = 0, msReport = 0;
@@ -436,14 +443,14 @@ namespace Machine.Cycle
                 msWait = sw.ElapsedMilliseconds;
                 image = frame?.Image;
 
-                // ---- 2. Hạ bit chụp (cả khi không có ảnh). Không phải tín hiệu xong. ----
-                await _plc.WriteBitAsync(_settings.CaptureBit, false, ct).ConfigureAwait(false);
+                // ---- 2.  ----
+               // await _plc.WriteBitAsync(_settings.CaptureBit, false, ct).ConfigureAwait(false);
 
                 if (frame is not { } f)
                 {
                     if (_accepting)
                         Notify($"Bit chụp {_settings.CaptureBit} = 1 nhưng quá {_settings.ImageWaitMs} ms không có ảnh. " +
-                               "Đã hạ bit chụp, không ghi kết quả. Kiểm tra trigger / dây camera.");
+                               "Không ghi kết quả. Kiểm tra trigger / dây camera.");
                     return null;
                 }
                 string camera = f.Camera;
@@ -455,7 +462,8 @@ namespace Machine.Cycle
                 msFov = sw.ElapsedMilliseconds;
                 if (fovError != null)
                 {
-                    Notify(fovError + " Không ghi kết quả.");
+
+                    Notify(fovError + " Không ghi kết quả."); await _plc.WriteBitAsync(entry!.NgBit,true, ct).ConfigureAwait(false); _log($"[tự động] Đã báo NG ({entry.NgBit}) cho PLC.");// lam them
                     return null;
                 }
 
@@ -549,6 +557,7 @@ namespace Machine.Cycle
 
         // ---------- Điều kiện bật tự động ----------
 
+        /// <summary>Kiểm tra đủ điều kiện bật tự động (cài đặt hợp lệ, PLC đã nối, có camera...). Trả danh sách lỗi; rỗng là được chạy.</summary>
         private List<string> CheckReady()
         {
             var problems = new List<string>(_settings.Validate());
@@ -597,6 +606,7 @@ namespace Machine.Cycle
             return problems;
         }
 
+        /// <summary>Đổi trạng thái vòng tự động và báo ra ngoài (chỉ báo khi trạng thái thật sự đổi).</summary>
         private void SetState(CycleState state)
         {
             lock (_gate)

@@ -9,14 +9,17 @@ namespace Vision.Core
 
         public IReadOnlyDictionary<string, object?> All => _data;
 
+        /// <summary>Thêm một giá trị đầu vào theo tên cổng (viết nối tiếp được).</summary>
         public VisionToolInput Add<T>(string key, T value)
         {
             _data[key] = value;
             return this;
         }
 
+        /// <summary>Có đầu vào tên này không.</summary>
         public bool Has(string key) => _data.ContainsKey(key);
 
+        /// <summary>Lấy đầu vào theo tên và đổi sang kiểu T; không có hoặc sai kiểu thì false.</summary>
         public bool TryGet<T>(string key, out T value)
         {
             if (_data.TryGetValue(key, out var obj) && TryConvert(obj, out value))
@@ -25,6 +28,7 @@ namespace Vision.Core
             return false;
         }
 
+        /// <summary>Lấy đầu vào bắt buộc; không có hoặc sai kiểu thì ném lỗi.</summary>
         public T Get<T>(string key)
         {
             if (!_data.TryGetValue(key, out var obj))

@@ -11,8 +11,10 @@ namespace Vision.Geometry
     /// </summary>
     public readonly record struct Rigid2D(double X, double Y, double ThetaDeg)
     {
+        /// <summary>Tạo phép biến đổi cứng (dời + xoay) từ vị trí robot.</summary>
         public static Rigid2D FromPose(RobotPose pose) => new(pose.X, pose.Y, pose.Rz);
 
+        /// <summary>Đổi lại thành vị trí robot (góc chuẩn hóa về -180..180).</summary>
         public RobotPose ToPose() => new(X, Y, Pose2D.NormalizeAngle(ThetaDeg));
 
         /// <summary>this · other.</summary>

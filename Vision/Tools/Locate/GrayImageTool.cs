@@ -21,6 +21,7 @@ namespace Vision.Tools.Locate
             new PortDef("Image", typeof(HImage))
         };
 
+        /// <summary>Đổi ảnh màu sang ảnh xám (ảnh 1 kênh thì giữ nguyên).</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var image = input.Get<HImage>("Image");            // chỉ mượn, không Dispose

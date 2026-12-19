@@ -31,6 +31,7 @@ namespace Machine.Records
         public static void Fixture(string code, int fixtureNo, SlotState state)
             => Write(new HistoryRecord(DateTime.Now, code, HistoryKind.Fixture, state.ToString().ToUpperInvariant(), fixtureNo));
 
+        /// <summary>Ghi một bản ghi lịch sử xuống kho trên luồng nền (không làm chậm vòng chạy).</summary>
         private static void Write(HistoryRecord record) => _ = Task.Run(() => Store.Record(record));
     }
 }

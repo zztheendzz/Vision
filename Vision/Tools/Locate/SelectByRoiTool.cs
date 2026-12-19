@@ -45,9 +45,11 @@ namespace Vision.Tools.Locate
 
         public override IReadOnlyList<ParamDef> Parameters { get; } = RoiRegionFactory.ParamDefs();
 
+        /// <summary>Kiểm tra ROI hợp lệ.</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
             => RoiRegionFactory.Validate(p, errors);
 
+        /// <summary>Tạo vùng ROI theo tham số, cắt phần nằm trong ảnh; trả vùng (và ảnh đã cắt nếu cần).</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var image = input.Get<HImage>("Image");                  // chỉ mượn

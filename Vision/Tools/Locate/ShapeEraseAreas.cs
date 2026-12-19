@@ -18,6 +18,7 @@ namespace Vision.Tools.Locate
     /// </summary>
     public static class ShapeEraseAreas
     {
+        /// <summary>Một vùng xóa: hình tròn/elip/chữ nhật xoay, hoặc nét vẽ tay (danh sách điểm).</summary>
         public readonly record struct Area(bool IsCircle, double Row, double Column, double A, double B, double PhiDeg, double[]? Points = null)
         {
             /// <summary>Nét tẩy theo con trỏ: A là bán kính, Points là r1,c1,r2,c2...</summary>
@@ -111,8 +112,10 @@ namespace Vision.Tools.Locate
             return list;
         }
 
+        /// <summary>Cắt chữ dài quá 40 ký tự (để báo lỗi gọn).</summary>
         private static string Shorten(string s) => s.Length <= 40 ? s : s.Substring(0, 40) + "...";
 
+        /// <summary>Ghi danh sách vùng xóa thành chữ để lưu vào tham số.</summary>
         public static string Format(IEnumerable<Area> areas)
         {
             var sb = new StringBuilder();

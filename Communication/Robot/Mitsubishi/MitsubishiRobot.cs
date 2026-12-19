@@ -20,6 +20,7 @@ namespace Communication.Robot.Mitsubishi
     /// </summary>
     public sealed class MitsubishiRobot : IRobotDriver, IProbeable
     {
+        /// <summary>Cài đặt robot Mitsubishi: IP, cổng, số robot, tên phiên, giới hạn độ bù, chương trình chứa điểm, quãng đi tối đa.</summary>
         public sealed record Settings(
             string Ip, int Port, int RobotNo, string ClientName,
             string RejectTemplate, double MaxOffsetMm, double MaxOffsetDeg,
@@ -32,8 +33,10 @@ namespace Communication.Robot.Mitsubishi
         private bool _connected;
         private volatile bool _hasControl;
 
+        /// <summary>Tạo robot Mitsubishi với cài đặt cho trước (chưa nối).</summary>
         public MitsubishiRobot(Settings settings) => _s = settings;
 
+        /// <summary>Tạo robot Mitsubishi từ cấu hình thiết bị.</summary>
         public static MitsubishiRobot FromConfig(DeviceConfig d) => new(new Settings(
             d.GetString(DeviceSchemas.KeyIp),
             d.GetInt(DeviceSchemas.KeyPort, 10009),
@@ -55,6 +58,7 @@ namespace Communication.Robot.Mitsubishi
 
         // ---------- Quyền điều khiển ----------
 
+        /// <summary>Chiếm quyền điều khiển robot (OperationEnabled). stopAndReset = true thì dừng chương trình và reset lỗi trước.</summary>
         public Task<RobotReply> TakeControlAsync(bool stopAndReset, CancellationToken ct = default)
             => ControlAsync("Đã chiếm quyền điều khiển" + (stopAndReset ? " (đã dừng + reset chương trình)" : ""), () =>
             {
@@ -64,6 +68,7 @@ namespace Communication.Robot.Mitsubishi
                 _hasControl = true;
             }, needControl: false, ct);
 
+        /// <summary>Trả quyền điều khiển robot.</summary>
         public Task<RobotReply> ReleaseControlAsync(CancellationToken ct = default)
             => ControlAsync("Đã trả quyền điều khiển", () =>
             {
@@ -71,12 +76,15 @@ namespace Communication.Robot.Mitsubishi
                 _hasControl = false;
             }, needControl: false, ct);
 
+        /// <summary>Dừng chương trình robot và reset lỗi (cần có quyền điều khiển).</summary>
         public Task<RobotReply> StopAndResetAsync(CancellationToken ct = default)
             => ControlAsync("Đã dừng chương trình và reset", () => StopAndResetCore(Lib), needControl: true, ct);
 
+        /// <summary>Bật / tắt servo (cần có quyền điều khiển).</summary>
         public Task<RobotReply> SetServoAsync(bool on, CancellationToken ct = default)
             => ControlAsync(on ? "Đã bật servo" : "Đã tắt servo", () => Lib.ServoOn = on, needControl: true, ct);
 
+        /// <summary>Di chuyển robot tương đối từ vị trí hiện tại (mm, độ). Bước vượt giới hạn độ bù thì không chạy, trả lỗi.</summary>
         public Task<RobotReply> MoveRelativeAsync(double dxMm, double dyMm, double dzMm, double drzDeg, CancellationToken ct = default)
         {
             string? invalid = Validate(dxMm, dyMm, drzDeg);
@@ -92,6 +100,7 @@ namespace Communication.Robot.Mitsubishi
             return ControlAsync($"Đã gửi: {command}", () => Lib.Execute(command), needControl: true, ct);
         }
 
+        /// <summary>Đọc vị trí hiện tại của robot (X Y Z A B C).</summary>
         public async Task<RobotPointReply> GetCurrentPointAsync(CancellationToken ct = default)
         {
             if (!_connected) return RobotPointReply.Fail("Robot chưa kết nối.");
@@ -151,12 +160,14 @@ namespace Communication.Robot.Mitsubishi
             return RobotReply.Fail($"{reply.Error} [lệnh gửi: {command}; vị trí robot lúc gửi: {current}; các khớp: {joints}]");
         }
 
+        /// <summary>Đặt tốc độ robot (1–100%).</summary>
         public Task<RobotReply> SetSpeedAsync(int percent, CancellationToken ct = default)
         {
             byte value = (byte)Math.Clamp(percent, 1, 100);
             return ControlAsync($"Đã đặt tốc độ {value}%", () => Lib.Override = value, needControl: true, ct);
         }
 
+        /// <summary>Đọc vị trí hiện tại dạng chữ để hiển thị; lỗi thì trả câu báo lỗi.</summary>
         public async Task<string> GetPositionTextAsync(CancellationToken ct = default)
         {
             if (!_connected) return "Robot chưa kết nối";
@@ -173,6 +184,7 @@ namespace Communication.Robot.Mitsubishi
             try { r.ResetProgram(); } catch { }
         }
 
+        /// <summary>Khung chung cho lệnh điều khiển: kiểm tra đã nối / có quyền, chạy lệnh trên luồng nền (có khóa), đổi lỗi thành RobotReply.Fail.</summary>
         private async Task<RobotReply> ControlAsync(string okText, Action action, bool needControl, CancellationToken ct)
         {
             if (!_connected) return RobotReply.Fail("Robot chưa kết nối.");
@@ -194,6 +206,7 @@ namespace Communication.Robot.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Chưa có quyền điều khiển thì ném lỗi (dùng trước khi đọc/ghi điểm).</summary>
         private void RequireControl()
         {
             if (!_hasControl)
@@ -258,6 +271,7 @@ namespace Communication.Robot.Mitsubishi
             return null;
         }
 
+        /// <summary>Kiểm tra độ bù có nằm trong giới hạn không. Trả câu lỗi, hoặc null nếu hợp lệ.</summary>
         public string? ValidateOffset(double dx, double dy, double drz) => Validate(dx, dy, drz);
 
         /// <summary>Chế độ "độ lệch": ghi (dX, dY, 0, Rz ở trục đã chọn) vào biến điểm trung gian.</summary>
@@ -400,6 +414,7 @@ namespace Communication.Robot.Mitsubishi
             }
         }
 
+        /// <summary>Đọc một điểm đã lưu trong chương trình robot theo tên (vd P1).</summary>
         public async Task<RobotPointReply> ReadPointAsync(string name, CancellationToken ct = default)
         {
             if (!_connected) return RobotPointReply.Fail("Robot chưa kết nối.");
@@ -422,6 +437,7 @@ namespace Communication.Robot.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Ghi tọa độ mới cho một điểm trong chương trình robot: gửi giá trị, lưu chương trình, đọc lại để so, rồi tải lại chương trình.</summary>
         public async Task<RobotReply> WritePointAsync(string name, RobotPoint point, CancellationToken ct = default)
         {
             if (!_connected) return RobotReply.Fail("Robot chưa kết nối, không ghi điểm.");
@@ -456,6 +472,7 @@ namespace Communication.Robot.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Hai điểm có trùng nhau không (sai khác dưới 0,01 mỗi trục, cùng cờ cấu hình).</summary>
         private static bool SamePoint(RobotPoint a, RobotPoint b)
             => Math.Abs(a.X - b.X) < 0.01 && Math.Abs(a.Y - b.Y) < 0.01 && Math.Abs(a.Z - b.Z) < 0.01
                && Math.Abs(a.A - b.A) < 0.01 && Math.Abs(a.B - b.B) < 0.01 && Math.Abs(a.C - b.C) < 0.01
@@ -505,6 +522,7 @@ namespace Communication.Robot.Mitsubishi
             return program;
         }
 
+        /// <summary>Cắt chữ dài quá 120 ký tự (để hiển thị gọn trong log).</summary>
         private static string Shorten(string? text)
         {
             text ??= "";
@@ -514,6 +532,7 @@ namespace Communication.Robot.Mitsubishi
 
         /// <summary>Dựng gói tin theo mẫu rồi gửi qua TCP tới chương trình robot (không chờ trả lời).</summary>
 
+        /// <summary>Gửi một lệnh chữ tới robot qua thư viện (có khóa). Lỗi thì trả RobotReply.Fail.</summary>
         private async Task<RobotReply> SendAsync(string command, CancellationToken ct)
         {
             await _lock.WaitAsync(ct).ConfigureAwait(false);
@@ -529,6 +548,7 @@ namespace Communication.Robot.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Kết nối robot (qua thư viện Melfa.Robot). Kết nối cũ (nếu có) bị đóng trước.</summary>
         public async Task ConnectAsync(CancellationToken ct = default)
         {
             Disconnect();
@@ -539,6 +559,7 @@ namespace Communication.Robot.Mitsubishi
             _connected = true;
         }
 
+        /// <summary>Ngắt kết nối robot, mất quyền điều khiển.</summary>
         public void Disconnect()
         {
             _connected = false;
@@ -548,12 +569,14 @@ namespace Communication.Robot.Mitsubishi
             _robot = null;
         }
 
+        /// <summary>Hủy: ngắt kết nối và giải phóng khóa.</summary>
         public void Dispose() { Disconnect(); _lock.Dispose(); }
 
         // ---------- GỌI THƯ VIỆN Melfa.Robot (chưa kiểm chứng; sửa ở đây nếu API khác) ----------
 
         private MelfaRobot Lib => (MelfaRobot)(_robot ?? throw new InvalidOperationException("Chưa kết nối robot."));
 
+        /// <summary>Tạo đối tượng thư viện MelfaRobot, nối TCP và mở phiên làm việc.</summary>
         private void LibConnect()
         {
             // Hàm dựng: (host, port, số robot). Open(name): name là tên phiên tùy ý (chữ + số), KHÔNG phải tên robot.
@@ -566,6 +589,7 @@ namespace Communication.Robot.Mitsubishi
             _robot = robot;
         }
 
+        /// <summary>Gửi một lệnh chữ thô tới robot qua thư viện.</summary>
         private void LibExecute(string command) => Lib.Execute(command);
 
         /// <summary>
@@ -755,6 +779,7 @@ namespace Communication.Robot.Mitsubishi
             return $" → Robot không trả lời trong {IoTimeoutMs / 1000} giây hoặc đứt kết nối: đã ngắt kết nối với robot, hãy kiểm tra robot (alarm, chương trình đang chạy, mạng) rồi Kết nối lại.";
         }
 
+        /// <summary>Đóng phiên robot trên luồng nền (đóng có thể treo nếu robot không trả lời, nên không chờ).</summary>
         private static void CloseInBackground(MelfaRobot r)
         {
             var task = Task.Run(() =>
@@ -765,6 +790,7 @@ namespace Communication.Robot.Mitsubishi
             try { task.Wait(2000); } catch { }          // chờ tối đa 2 giây: không treo giao diện nếu robot im lặng
         }
 
+        /// <summary>Đóng phiên thư viện robot (nếu có).</summary>
         private void LibClose()
         {
             if (_robot is not MelfaRobot r) return;

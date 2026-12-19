@@ -17,6 +17,7 @@ namespace Communication.Plc
         private readonly string _name;
         private readonly ConcurrentDictionary<string, string> _lastRead = new();
 
+        /// <summary>Bọc một PLC thật để ghi nhật ký mọi lần đọc/ghi (tên PLC hiện trong log).</summary>
         public TracingPlcDriver(IPlcDriver inner, string name)
         {
             _inner = inner;
@@ -25,19 +26,24 @@ namespace Communication.Plc
 
         public bool IsConnected => _inner.IsConnected;
         public string Description => _inner.Description;
+        /// <summary>Kết nối PLC thật bên trong.</summary>
         public Task ConnectAsync(CancellationToken ct = default) => _inner.ConnectAsync(ct);
 
+        /// <summary>Ngắt kết nối và quên các giá trị đã đọc (lần nối sau ghi log lại từ đầu).</summary>
         public void Disconnect()
         {
             _lastRead.Clear();
             _inner.Disconnect();
         }
 
+        /// <summary>Giải phóng PLC thật bên trong.</summary>
         public void Dispose() => _inner.Dispose();
 
+        /// <summary>Hỏi thăm PLC thật (nếu nó hỗ trợ); không hỗ trợ thì bỏ qua.</summary>
         public Task<string?> ProbeAsync(CancellationToken ct = default)
             => _inner is IProbeable p ? p.ProbeAsync(ct) : Task.FromResult<string?>(null);
 
+        /// <summary>Đọc bit; chỉ ghi log khi giá trị đổi so với lần đọc trước (tránh log tràn). Lỗi thì ghi log rồi ném tiếp.</summary>
         public async Task<bool> ReadBitAsync(string address, CancellationToken ct = default)
         {
             try
@@ -49,6 +55,7 @@ namespace Communication.Plc
             catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc bit " + PlcAddressNames.Describe(address), ex); throw; }
         }
 
+        /// <summary>Đọc thanh ghi; chỉ ghi log khi giá trị đổi. Lỗi thì ghi log rồi ném tiếp.</summary>
         public async Task<short> ReadWordAsync(string address, CancellationToken ct = default)
         {
             try
@@ -60,6 +67,7 @@ namespace Communication.Plc
             catch (Exception ex) when (ex is not OperationCanceledException) { Error("đọc thanh ghi " + PlcAddressNames.Describe(address), ex); throw; }
         }
 
+        /// <summary>Ghi bit và ghi log "GHI". Lỗi thì ghi log rồi ném tiếp.</summary>
         public async Task WriteBitAsync(string address, bool value, CancellationToken ct = default)
         {
             try
@@ -71,6 +79,7 @@ namespace Communication.Plc
             catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi bit {PlcAddressNames.Describe(address)} = {(value ? 1 : 0)}", ex); throw; }
         }
 
+        /// <summary>Ghi thanh ghi và ghi log "GHI". Lỗi thì ghi log rồi ném tiếp.</summary>
         public async Task WriteWordAsync(string address, int value, CancellationToken ct = default)
         {
             try
@@ -82,6 +91,7 @@ namespace Communication.Plc
             catch (Exception ex) when (ex is not OperationCanceledException) { Error($"ghi thanh ghi {PlcAddressNames.Describe(address)} = {value}", ex); throw; }
         }
 
+        /// <summary>Ghi log một lần đọc, nhưng chỉ khi giá trị khác lần trước (kèm giá trị cũ → mới).</summary>
         private void NoteRead(string address, string value)
         {
             if (_lastRead.TryGetValue(address, out var old) && old == value) return;
@@ -90,6 +100,7 @@ namespace Communication.Plc
             CommTrace.Write(_name, "ĐỌC", old == null ? $"{shown} = {value}" : $"{shown} = {value} (trước đó {old})");
         }
 
+        /// <summary>Ghi log lỗi đọc/ghi PLC.</summary>
         private void Error(string what, Exception ex) => CommTrace.Write(_name, "LỖI", $"{what}: {ex.Message}");
     }
 }

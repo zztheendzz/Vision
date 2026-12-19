@@ -37,6 +37,7 @@ namespace Communication.Fixtures
         /// <param name="getGroupValue">Đọc cài đặt chung của khuôn test theo khóa (catalog.GetGroupValue).</param>
         public FixtureProtocol(Func<string, string> getGroupValue) => _get = getGroupValue;
 
+        /// <summary>Khóa (tên) của một lệnh khuôn, dùng để tìm mẫu lệnh trong cấu hình.</summary>
         public static string KeyOf(FixtureCommand c) => c.ToString();
 
         /// <summary>Chữ lệnh sẽ gửi, ví dụ OPEN_01. Số khuôn viết hai chữ số.</summary>
@@ -54,6 +55,7 @@ namespace Communication.Fixtures
             return Render(template, ss, nn, null, code);
         }
 
+        /// <summary>Thay các ô {SS} (số khuôn 2 chữ số), {NN} (số slot), {CODE} (mã QR) và {SLOTS} trong mẫu lệnh bằng giá trị thật. Vd "START_{SS}" → "START_01".</summary>
         public static string Render(string template, int? ss, int? nn, string? slots, string? code = null)
         {
             return Placeholder.Replace(template, m => m.Groups[1].Value.ToUpperInvariant() switch

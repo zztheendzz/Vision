@@ -25,22 +25,31 @@ namespace Vision.Core
         public List<HObject> DisplayObjects { get; } = new();
         public IReadOnlyDictionary<string, object?> All => _data;
 
+        /// <summary>Tạo kết quả với trạng thái và thông báo (dùng các hàm Ok / NoResult / ... bên dưới).</summary>
         private VisionToolResult(ResultStatus status, string message)
         {
             Status = status;
             Message = message;
         }
 
+        /// <summary>Kết quả chạy tốt.</summary>
         public static VisionToolResult Ok(string message = "") => new(ResultStatus.Ok, message);
+        /// <summary>Chạy được nhưng không có kết quả (vd không thấy vật, không đọc được mã) → lượt NG.</summary>
         public static VisionToolResult NoResult(string message = "") => new(ResultStatus.NoResult, message);
+        /// <summary>Lỗi cấu hình (thiếu tham số, sai kiểu ảnh...) → lượt lỗi.</summary>
         public static VisionToolResult ConfigError(string message) => new(ResultStatus.ConfigError, message);
+        /// <summary>Lỗi hệ thống (HALCON, file...) → lượt lỗi.</summary>
         public static VisionToolResult SystemError(string message) => new(ResultStatus.SystemError, message);
 
+        /// <summary>Đánh dấu kết quả là giả lập (không phải đo thật).</summary>
         public VisionToolResult MarkSimulated() { IsSimulated = true; return this; }
 
+        /// <summary>Thêm một giá trị đầu ra theo tên cổng (viết nối tiếp được).</summary>
         public VisionToolResult Add<T>(string key, T value) { _data[key] = value; return this; }
+        /// <summary>Thêm một hình (region, contour...) để vẽ lên ảnh kết quả (viết nối tiếp được).</summary>
         public VisionToolResult AddDisplay(HObject obj) { DisplayObjects.Add(obj); return this; }
 
+        /// <summary>Lấy giá trị đầu ra theo tên cổng, đúng kiểu T; không có thì false.</summary>
         public bool TryGet<T>(string key, out T value)
         {
             if (_data.TryGetValue(key, out var obj) && obj is T t) { value = t; return true; }
@@ -48,6 +57,7 @@ namespace Vision.Core
             return false;
         }
 
+        /// <summary>Lấy giá trị đầu ra bắt buộc; không có hoặc sai kiểu thì ném lỗi.</summary>
         public T Get<T>(string key)
         {
             if (!_data.TryGetValue(key, out var obj))
@@ -58,6 +68,7 @@ namespace Vision.Core
             return t;
         }
 
+        /// <summary>Giải phóng các hình HALCON dùng để vẽ (chỉ một lần).</summary>
         public void Dispose()
         {
             if (_disposed) return;

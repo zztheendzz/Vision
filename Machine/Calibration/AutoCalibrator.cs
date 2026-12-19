@@ -101,6 +101,7 @@ namespace Machine.Calibration
             return list;
         }
 
+        /// <summary>Chạy hiệu chuẩn tự động: robot đi qua các điểm lưới, mỗi điểm đo vị trí vật trong ảnh, rồi tính phép biến đổi pixel → robot. Kèm bước kiểm tra xoay.</summary>
         public static async Task<AutoCalibrationResult> RunAsync(
             IRobotDriver robot,
             Func<CancellationToken, Task<Pose2D?>> measure,
@@ -311,6 +312,7 @@ namespace Machine.Calibration
             }
         }
 
+        /// <summary>Kiểm tra tâm xoay: robot xoay quanh điểm giữa vài góc, đo lại trong ảnh để tính tâm xoay và cảnh báo nếu lệch nhiều.</summary>
         private static async Task<(List<string> Warnings, RotationFit? Fit)> CheckRotationAsync(
             IRobotDriver robot, Func<CancellationToken, Task<Pose2D?>> measure, AutoCalibrationPlan plan,
             Affine2D affine, IProgress<string> progress, CancellationToken ct, Action<CaptureSample>? sample = null)
@@ -410,6 +412,7 @@ namespace Machine.Calibration
         // Di chuyển và chờ tới nơi
         // ============================================================
 
+        /// <summary>Kết quả robot đi tới một điểm: vị trí thực tế, hoặc lỗi.</summary>
         private sealed record Arrival(RobotPoint Actual, string? Error);
 
         /// <summary>Đi thẳng tới đích, chờ vị trí ổn định tại đích, chờ thêm SettleMs, rồi đọc vị trí thật.</summary>
@@ -457,6 +460,7 @@ namespace Machine.Calibration
             return final.Ok ? new Arrival(final.Point, null) : new Arrival(last, null);
         }
 
+        /// <summary>Tạo kết quả hiệu chuẩn thất bại kèm lý do.</summary>
         private static AutoCalibrationResult Fail(string message, IReadOnlyList<CalibrationPoint> points, IReadOnlyList<string> warnings)
             => new(false, message, points, null, warnings);
     }

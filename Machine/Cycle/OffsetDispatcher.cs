@@ -203,6 +203,7 @@ namespace Machine.Cycle
             return true;
         }
 
+        /// <summary>Lấy độ bù (RobotOffset) từ cổng ra của node, chỉ khi node chạy OK. Không có thì false.</summary>
         private static bool TryGetOffset(GraphRunResult run, VisionNode node, string port, out RobotOffset offset)
         {
             offset = default;
@@ -211,6 +212,7 @@ namespace Machine.Cycle
                    && result.TryGet<RobotOffset>(port, out offset);
         }
 
+        /// <summary>Đọc tham số "Convention" (quy ước áp độ bù) của node; không có hoặc sai thì dùng fallback.</summary>
         private static T ReadEnum<T>(VisionNode node, T fallback) where T : struct, Enum
         {
             if (!node.Parameters.TryGetValue("Convention", out var value)) return fallback;
@@ -218,6 +220,7 @@ namespace Machine.Cycle
             return Enum.TryParse(value?.ToString(), true, out T parsed) ? parsed : fallback;
         }
 
+        /// <summary>Câu lưu ý khi tool đang dùng quy ước độ bù khác quy ước mong đợi; giống nhau thì chuỗi rỗng.</summary>
         private static string ConventionNote<T>(string tool, T convention, T expected) where T : struct, Enum
             => EqualityComparer<T>.Default.Equals(convention, expected)
                 ? ""

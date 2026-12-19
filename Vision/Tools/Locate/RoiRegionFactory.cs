@@ -25,6 +25,7 @@ namespace Vision.Tools.Locate
             new ParamDef(RoiParameters.Radius,  typeof(double), 80.0,  Min: 0, Description: "Bán kính (hình tròn)")
         };
 
+        /// <summary>Kiểm tra kích thước ROI (bán kính, chiều dài) phải lớn hơn 0.</summary>
         public static void Validate(VisionToolInput p, List<string> errors)
         {
             if (p.Get<RoiShape>(RoiParameters.Shape) == RoiShape.Circle)

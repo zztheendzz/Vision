@@ -60,6 +60,7 @@ namespace Machine.Signals
             return removed;
         }
 
+        /// <summary>Tạo bản đồ tín hiệu mẫu: các thanh ghi độ bù X, Y, Z, R và tín hiệu mặc định.</summary>
         public static PlcMap Create()
         {
             var map = new PlcMap { Machine = "Máy mẫu" };

@@ -24,6 +24,7 @@ namespace Vision.Graph
         /// <summary>Giá trị tham số hiện tại của node (luôn đủ, luôn hợp lệ). Sửa qua SetParameter.</summary>
         public IReadOnlyDictionary<string, object?> Parameters => _parameters;
 
+        /// <summary>Tạo node: gán Id, tạo tool theo tên, tạo các cổng vào/ra và đặt tham số mặc định.</summary>
         public VisionNode(string toolName, Guid? id = null)
         {
             Id = id ?? Guid.NewGuid();
@@ -43,10 +44,12 @@ namespace Vision.Graph
             ResetParameters();
         }
 
+        /// <summary>Lấy cổng vào theo tên; không có thì báo lỗi.</summary>
         public InputPort Input(string name)
             => Inputs.FirstOrDefault(p => p.Name == name)
                ?? throw new ArgumentException($"{ToolName} không có input '{name}'");
 
+        /// <summary>Lấy cổng ra theo tên; không có thì báo lỗi.</summary>
         public OutputPort Output(string name)
             => Outputs.FirstOrDefault(p => p.Name == name)
                ?? throw new ArgumentException($"{ToolName} không có output '{name}'");
@@ -59,11 +62,13 @@ namespace Vision.Graph
             _parameters[name] = def.Coerce(value);
         }
 
+        /// <summary>Lấy giá trị tham số đúng kiểu T; không có hoặc sai kiểu thì báo lỗi.</summary>
         public T GetParameter<T>(string name)
             => _parameters.TryGetValue(name, out var v) && v is T t
                 ? t
                 : throw new ArgumentException($"{ToolName}: không có tham số '{name}' kiểu {typeof(T).Name}");
 
+        /// <summary>Đặt lại mọi tham số về giá trị mặc định của tool.</summary>
         public void ResetParameters()
         {
             _parameters.Clear();
@@ -71,6 +76,7 @@ namespace Vision.Graph
                 _parameters[def.Name] = def.Coerce(def.Default);   // default sai sẽ lộ ngay lúc tạo node
         }
 
+        /// <summary>Giải phóng tool của node.</summary>
         public void Dispose() => Tool.Dispose();
     }
 

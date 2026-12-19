@@ -43,6 +43,7 @@ namespace Machine.Fov
             return missing.Distinct().ToList();
         }
 
+        /// <summary>Kiểm tra một đường dẫn file trong công thức: trống, sai hoặc file không tồn tại thì thêm vào danh sách thiếu.</summary>
         private static void Check(string path, string label, List<string> missing)
         {
             if (string.IsNullOrWhiteSpace(path)) { missing.Add($"{label}: chưa đặt đường dẫn"); return; }

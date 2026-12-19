@@ -95,9 +95,11 @@ namespace Machine.Signals
             => Items.Select(i => i.Group).Concat(Tables.Select(t => t.Group))
                     .Where(g => !string.IsNullOrWhiteSpace(g)).Distinct().ToList();
 
+        /// <summary>Tìm tín hiệu đơn theo khóa (không phân biệt hoa thường).</summary>
         public SignalItem? FindItem(string key)
             => Items.FirstOrDefault(i => string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>Tìm bảng tín hiệu theo khóa (không phân biệt hoa thường).</summary>
         public SignalTable? FindTable(string key)
             => Tables.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
@@ -138,6 +140,7 @@ namespace Machine.Signals
             }
         }
 
+        /// <summary>Bỏ dấu cách thừa và viết hoa (chuẩn hóa địa chỉ).</summary>
         private static string Clean(string? s) => (s ?? "").Trim().ToUpperInvariant();
     }
 
@@ -154,6 +157,7 @@ namespace Machine.Signals
         public static string DefaultPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "plc_map.json");
 
+        /// <summary>Đọc file bản đồ tín hiệu PLC; sai phiên bản hoặc rỗng thì báo lỗi.</summary>
         public static PlcMap Load(string path)
         {
             var map = JsonSerializer.Deserialize<PlcMap>(File.ReadAllText(path), Options)
@@ -166,6 +170,7 @@ namespace Machine.Signals
             return map;
         }
 
+        /// <summary>Lưu bản đồ tín hiệu PLC (chuẩn hóa trước khi lưu, ghi file tạm rồi thay).</summary>
         public static void Save(PlcMap map, string path)
         {
             map.FormatVersion = PlcMap.CurrentVersion;

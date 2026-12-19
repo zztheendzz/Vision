@@ -23,6 +23,7 @@ namespace Vision.Tools.Source
             new ParamDef("Path", typeof(string), "", Description: "Đường dẫn file ảnh")
         };
 
+        /// <summary>Đọc ảnh từ file (dùng khi chạy thử không có camera).</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string path = input.Get<string>("Path");

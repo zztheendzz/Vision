@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 
 namespace Machine.Signals { 
+    /// <summary>Kết quả ghi độ bù xuống PLC: thành công không và thông báo.</summary>
     public sealed record PlcOffsetResult(bool Success, string Message);
 
     /// <summary>
@@ -26,10 +27,13 @@ namespace Machine.Signals {
 
         public static readonly string[] Keys = KeysFor(PlacePrefix);
 
+        /// <summary>Các khóa tín hiệu X, Y, Z, R của một nhóm độ bù (vd "Calib.X"...).</summary>
         public static string[] KeysFor(string prefix) => new[] { $"{prefix}.X", $"{prefix}.Y", $"{prefix}.Z", $"{prefix}.R" };
 
+        /// <summary>Kế hoạch ghi một trục: tín hiệu, địa chỉ, giá trị đã đổi sang số nguyên và số word.</summary>
         private sealed record Plan(string Key, SignalItem Item, PlcAddress Address, long Raw, double Value, int Words);
 
+        /// <summary>Ghi độ bù X, Y, Z, R xuống PLC theo bản đồ tín hiệu: kiểm giới hạn, đổi tỉ lệ, kiểm tràn rồi mới ghi. Lỗi bất kỳ thì không ghi gì.</summary>
         public static async Task<PlcOffsetResult> WriteAsync(
             IPlcDriver plc, PlcMap map, double dx, double dy, double dz, double drz,
             double maxOffsetMm, double maxOffsetDeg, CancellationToken ct = default, string prefix = PlacePrefix, bool dryRun = false)
@@ -160,6 +164,7 @@ namespace Machine.Signals {
             return null;
         }
 
+        /// <summary>Khoảng giá trị ghi được theo loại thanh ghi (Word / DWord, có dấu / không dấu).</summary>
         private static (long Min, long Max) Range(SignalKind kind, bool signed) => (kind, signed) switch
         {
             (SignalKind.Word, true) => (short.MinValue, short.MaxValue),
@@ -168,6 +173,7 @@ namespace Machine.Signals {
             _ => (0, uint.MaxValue)
         };
 
+        /// <summary>Tạo kết quả ghi thất bại kèm lý do.</summary>
         private static PlcOffsetResult Fail(string message) => new(false, message);
     }
 }

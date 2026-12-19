@@ -79,9 +79,12 @@ namespace Vision.Tools.Locate
             new ParamDef("TaughtRz", typeof(double), 0.0, Description: "Góc Rz điểm gắp đã dạy (độ), hệ robot")
         };
 
+        /// <summary>Không cần nạp gì trước (file hiệu chuẩn đọc khi chạy).</summary>
         protected override void OnInitialize(ToolContext context) { }
+        /// <summary>Khi bỏ tài nguyên: xóa ma trận hiệu chuẩn đã nhớ.</summary>
         protected override void OnRelease() => _calibration.Clear();
 
+        /// <summary>Tính độ bù gắp: đổi vị trí vật trong ảnh sang tọa độ robot (theo file hiệu chuẩn) rồi so với vị trí chuẩn.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string template = input.Get<string>("CalibrationPath");
@@ -163,6 +166,7 @@ namespace Vision.Tools.Locate
             return result;
         }
 
+        /// <summary>Ghi số 3 chữ số thập phân (dấu chấm).</summary>
         private static string Fmt(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
     }
 }

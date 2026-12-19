@@ -35,6 +35,7 @@ namespace Communication.Fixtures
         public string Summary => Slots.Count == 0 ? "(chỉ trả số khuôn)"
             : string.Join(", ", Slots.OrderBy(k => k.Key).Select(k => $"S{k.Key}: {Name(k.Value)}"));
 
+        /// <summary>Tên hiển thị của trạng thái slot (PASS, FAIL, BUSY...).</summary>
         public static string Name(SlotState s) => s switch
         {
             SlotState.Pass => "PASS",
@@ -57,6 +58,7 @@ namespace Communication.Fixtures
         private const int MaxAddresses = 1024;
         private const int Parallel = 64;
 
+        /// <summary>Quét tìm khuôn trên mạng (TCP theo dải IP hoặc UDP broadcast): gửi lệnh quét, gom các dòng trả lời khớp mẫu theo IP.</summary>
         public static async Task<List<ScannedFixture>> ScanAsync(
             FixtureScanOptions o, IProgress<string>? progress, CancellationToken ct)
         {
@@ -99,6 +101,7 @@ namespace Communication.Fixtures
             return found;
         }
 
+        /// <summary>Lấy danh sách dòng của một IP trong từ điển; chưa có thì tạo mới.</summary>
         private static List<string> Get(Dictionary<string, List<string>> d, string ip)
         {
             if (!d.TryGetValue(ip, out var l)) d[ip] = l = new List<string>();
@@ -107,6 +110,7 @@ namespace Communication.Fixtures
 
         // ---------- TCP: quét dải IP ----------
 
+        /// <summary>Quét TCP: thử nối từng địa chỉ trong dải (chạy song song có giới hạn), gửi lệnh và thu trả lời.</summary>
         private static async Task TcpAsync(FixtureScanOptions o, IProgress<string>? progress, CancellationToken ct, Action<string, string> onLine)
         {
             var addresses = ExpandRange(o.Range);
@@ -135,6 +139,7 @@ namespace Communication.Fixtures
             await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
+        /// <summary>Nối TCP tới một IP, gửi lệnh quét và đọc các dòng trả lời trong thời gian chờ.</summary>
         private static async Task<List<string>> AskOneAsync(IPAddress ip, FixtureScanOptions o, CancellationToken ct)
         {
             var lines = new List<string>();
@@ -176,6 +181,7 @@ namespace Communication.Fixtures
 
         // ---------- UDP broadcast ----------
 
+        /// <summary>Quét UDP: gửi lệnh quét kiểu broadcast ra mọi mạng, rồi thu các trả lời trong thời gian chờ.</summary>
         private static async Task UdpAsync(FixtureScanOptions o, IProgress<string>? progress, CancellationToken ct, Action<string, string> onLine)
         {
             using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
@@ -252,6 +258,7 @@ namespace Communication.Fixtures
             return new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
 
+        /// <summary>Tách bộ đệm thành các dòng theo ký tự kết thúc. flushRest = true thì phần còn lại cuối cùng cũng tính là một dòng.</summary>
         private static List<string> SplitLines(List<byte> buffer, byte[] term, bool flushRest)
         {
             var lines = new List<string>();
@@ -276,6 +283,7 @@ namespace Communication.Fixtures
             return lines;
         }
 
+        /// <summary>Tìm vị trí chuỗi ký tự kết thúc trong bộ đệm; không có thì -1.</summary>
         private static int IndexOf(List<byte> buffer, byte[] term)
         {
             for (int i = 0; i + term.Length <= buffer.Count; i++)
@@ -335,6 +343,7 @@ namespace Communication.Fixtures
             return list;
         }
 
+        /// <summary>Các địa chỉ IPv4 của máy tính này (card mạng đang bật, bỏ loopback).</summary>
         private static IEnumerable<IPAddress> LocalAddresses()
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -346,6 +355,7 @@ namespace Communication.Fixtures
             }
         }
 
+        /// <summary>Địa chỉ broadcast của từng mạng máy tính đang nối (tính từ IP và subnet mask).</summary>
         private static IEnumerable<IPAddress> DirectedBroadcasts()
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -360,8 +370,11 @@ namespace Communication.Fixtures
             }
         }
 
+        /// <summary>Đổi địa chỉ IPv4 thành số 32 bit (để tính toán dải IP).</summary>
         private static uint ToUInt(IPAddress ip) { var b = ip.GetAddressBytes(); return (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]); }
+        /// <summary>Đổi số 32 bit thành địa chỉ IPv4.</summary>
         private static IPAddress FromUInt(uint u) => new(new[] { (byte)(u >> 24), (byte)(u >> 16), (byte)(u >> 8), (byte)u });
+        /// <summary>Khóa để sắp xếp IP theo thứ tự số; IP sai thì 0.</summary>
         private static uint IpKey(string ip) => IPAddress.TryParse(ip, out var a) ? ToUInt(a) : 0;
     }
 }

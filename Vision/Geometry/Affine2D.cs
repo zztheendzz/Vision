@@ -22,6 +22,7 @@ namespace Vision.Geometry
         public double E { get; }
         public double F { get; }
 
+        /// <summary>Tạo ma trận affine 2D (6 hệ số). Có giá trị NaN / vô cực thì báo lỗi.</summary>
         public Affine2D(double a, double b, double c, double d, double e, double f)
         {
             A = a; B = b; C = c; D = d; E = e; F = f;
@@ -35,6 +36,7 @@ namespace Vision.Geometry
         /// <summary>Số mm trên mỗi pixel (trung bình).</summary>
         public double MillimetersPerPixel => Math.Sqrt(Math.Abs(Determinant));
 
+        /// <summary>Đổi tọa độ pixel (x, y) sang tọa độ robot (mm).</summary>
         public (double X, double Y) Apply(double pixelX, double pixelY)
             => (A * pixelX + B * pixelY + C, D * pixelX + E * pixelY + F);
 

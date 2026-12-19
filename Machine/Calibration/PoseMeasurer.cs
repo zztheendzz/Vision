@@ -96,6 +96,7 @@ namespace Machine.Calibration
             return pool[0];
         }
 
+        /// <summary>Tên hiển thị của node: mô tả nếu có, không thì tên tool.</summary>
         private static string NodeLabel(VisionNode node)
             => string.IsNullOrWhiteSpace(node.Description) ? node.ToolName : node.Description.Trim();
     }

@@ -17,8 +17,10 @@ namespace Communication.Robot
     {
         private static readonly Regex Number = new(@"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", RegexOptions.Compiled);
 
+        /// <summary>Lấy góc của trục xoay quanh Z theo cài đặt (A, B hoặc C).</summary>
         public double GetAxis(char axis) => char.ToUpperInvariant(axis) switch { 'A' => A, 'B' => B, _ => C };
 
+        /// <summary>Tạo bản sao điểm với góc trục A/B/C mới (dùng để áp góc bù).</summary>
         public RobotPoint WithAxis(char axis, double value) => char.ToUpperInvariant(axis) switch
         {
             'A' => this with { A = value },
@@ -33,11 +35,13 @@ namespace Communication.Robot
             return string.Create(i, $"({X:0.###},{Y:0.###},{Z:0.###},{A:0.###},{B:0.###},{C:0.###})({Flag1},{Flag2})");
         }
 
+        /// <summary>Ghi điểm thành chữ để hiển thị, vd "X 100, Y 50, ...".</summary>
         public override string ToString() => string.Create(CultureInfo.InvariantCulture,
             $"X {X:0.###}, Y {Y:0.###}, Z {Z:0.###}, A {A:0.###}, B {B:0.###}, C {C:0.###} (cờ {Flag1},{Flag2})");
 
         private static readonly Regex Group = new(@"\(([^)]*)\)", RegexOptions.Compiled);
 
+        /// <summary>Đọc mọi con số trong chữ vào danh sách. Có số sai định dạng thì trả false.</summary>
         private static bool Numbers(string text, List<double> values)
         {
             foreach (Match m in Number.Matches(text))
@@ -90,9 +94,12 @@ namespace Communication.Robot
         public string DisplayValue => Point?.ToString() ?? Value;
     }
 
+    /// <summary>Kết quả đọc điểm robot: Ok, tọa độ đọc được, hoặc nội dung lỗi.</summary>
     public sealed record RobotPointReply(bool Ok, RobotPoint Point, string? Error = null)
     {
+        /// <summary>Tạo kết quả đọc điểm thành công.</summary>
         public static RobotPointReply Success(RobotPoint p) => new(true, p);
+        /// <summary>Tạo kết quả đọc điểm thất bại kèm lỗi.</summary>
         public static RobotPointReply Fail(string error) => new(false, default, error);
     }
 }

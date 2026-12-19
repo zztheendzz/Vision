@@ -23,8 +23,10 @@ namespace Vision.Tools.Bases
         public virtual IReadOnlyList<PortDef> Outputs { get; } = Array.Empty<PortDef>();
         public virtual IReadOnlyList<ParamDef> Parameters { get; } = Array.Empty<ParamDef>();
 
+        /// <summary>Chuẩn bị tool trước khi chạy (mặc định không làm gì).</summary>
         public virtual void Initialize(ToolContext context) { }
 
+        /// <summary>Kiểm tra tham số (kiểu, giới hạn, quy tắc riêng của tool) mà không đổi đầu vào. Trả danh sách lỗi.</summary>
         public IReadOnlyList<string> Validate(VisionToolInput parameters)
         {
             var copy = new VisionToolInput();                    // không làm thay đổi input của người gọi
@@ -36,6 +38,7 @@ namespace Vision.Tools.Bases
             return errors;
         }
 
+        /// <summary>Chạy tool: kiểm đầu vào bắt buộc, áp tham số rồi chạy phần lõi; lỗi bất kỳ (trừ hủy) đổi thành SystemError.</summary>
         public VisionToolResult Run(VisionToolInput input, ToolContext context)
         {
             if (_disposed) throw new ObjectDisposedException(GetType().Name);
@@ -73,6 +76,7 @@ namespace Vision.Tools.Bases
         /// <summary>Chỉ 4 lớp theo loại được override (và đều sealed), nên tool cụ thể không thể bỏ qua template.</summary>
         private protected abstract VisionToolResult RunCore(VisionToolInput input, ToolContext context);
 
+        /// <summary>Đưa tham số (giá trị đã đặt hoặc mặc định) vào đầu vào, ép đúng kiểu; sai thì ghi lỗi.</summary>
         private void ApplyParameters(VisionToolInput target, List<string> errors)
         {
             foreach (var p in Parameters)
@@ -89,6 +93,7 @@ namespace Vision.Tools.Bases
             }
         }
 
+        /// <summary>Giải phóng tool (chỉ một lần).</summary>
         public void Dispose()
         {
             if (_disposed) return;
@@ -96,6 +101,7 @@ namespace Vision.Tools.Bases
             OnDispose();
         }
 
+        /// <summary>Lớp con giải phóng tài nguyên riêng ở đây (mặc định không làm gì).</summary>
         protected virtual void OnDispose() { }
     }
 }

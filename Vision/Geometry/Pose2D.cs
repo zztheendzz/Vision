@@ -18,6 +18,7 @@ namespace Vision.Geometry
 
         public bool IsFinite => double.IsFinite(Row) && double.IsFinite(Column) && double.IsFinite(AngleDeg);
 
+        /// <summary>Dạng chữ của vị trí trong ảnh (hàng, cột, góc).</summary>
         public override string ToString() => $"(row {Row:F2}, col {Column:F2}, góc {AngleDeg:F2}°)";
 
         /// <summary>Đưa góc về (-180, 180].</summary>
@@ -33,12 +34,14 @@ namespace Vision.Geometry
     /// <summary>Tư thế của vật trong hệ tọa độ ROBOT: X, Y theo mm, Rz theo độ (ngược chiều kim đồng hồ, trục Z hướng lên).</summary>
     public readonly record struct RobotPose(double X, double Y, double Rz)
     {
+        /// <summary>Dạng chữ của vị trí robot (X, Y, Rz).</summary>
         public override string ToString() => $"(X {X:F3}, Y {Y:F3}, Rz {Rz:F3}°)";
     }
 
     /// <summary>Độ lệch của vật so với vị trí mẫu, trong hệ tọa độ robot (mm, độ). Dx, Dy = vị trí hiện tại trừ vị trí mẫu.</summary>
     public readonly record struct RobotDelta(double Dx, double Dy, double Drz)
     {
+        /// <summary>Dạng chữ của độ bù (dX, dY, dRz).</summary>
         public override string ToString() => $"(dX {Dx:F3}, dY {Dy:F3}, dRz {Drz:F3}°)";
     }
 
@@ -52,6 +55,7 @@ namespace Vision.Geometry
     /// </summary>
     public readonly record struct RobotOffset(double Dx, double Dy, double Drz)
     {
+        /// <summary>Dạng chữ của độ bù (dX, dY, dRz).</summary>
         public override string ToString() => $"(dX {Dx:F3}, dY {Dy:F3}, dRz {Drz:F3}°)";
     }
 }

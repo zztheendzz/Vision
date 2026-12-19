@@ -11,6 +11,7 @@ namespace Machine.Signals
     /// </summary>
     public static class PlcAddressBook
     {
+        /// <summary>Lập bảng tra "địa chỉ PLC → tên tín hiệu" từ cấu hình thiết bị, bản đồ tín hiệu và bảng FOV (để log hiện tên dễ hiểu).</summary>
         public static IReadOnlyDictionary<string, string> Build(DeviceCatalog catalog, PlcMap? map, Machine.Fov.FovTable? fovTable = null)
         {
             var names = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);

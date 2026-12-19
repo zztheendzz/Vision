@@ -88,9 +88,12 @@ namespace Vision.Tools.Locate
             new ParamDef("MaxAngleDeg", typeof(double), 15.0, Min: 0, Max: 180, Description: "Vật xoay trong tay quá số độ này thì từ chối")
         };
 
+        /// <summary>Không cần nạp gì trước (file hiệu chuẩn đọc khi chạy).</summary>
         protected override void OnInitialize(ToolContext context) { }
+        /// <summary>Khi bỏ tài nguyên: xóa ma trận hiệu chuẩn đã nhớ.</summary>
         protected override void OnRelease() => _calibration.Clear();
 
+        /// <summary>Tính độ bù đặt: đổi vị trí vật sang tọa độ robot rồi tính độ lệch so với vị trí chuẩn lúc học mẫu.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string template = input.Get<string>("CalibrationPath");
@@ -170,6 +173,7 @@ namespace Vision.Tools.Locate
             return result;
         }
 
+        /// <summary>Ghi số 3 chữ số thập phân (dấu chấm).</summary>
         private static string Fmt(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
     }
 }

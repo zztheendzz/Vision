@@ -54,6 +54,7 @@ namespace Machine.Fixture
             catch (Exception ex) { SetStatus("Cổng nhận: lỗi " + ex.Message); }
         }
 
+        /// <summary>Bật / tắt cổng nghe kết quả khuôn (chế độ "TCP Split") cho đúng với cấu hình hiện tại.</summary>
         private void SyncCore()
         {
             string mode = _catalog.GetGroupValue(DeviceType.Fixture, DeviceSchemas.KeyMode);
@@ -105,6 +106,7 @@ namespace Machine.Fixture
         /// <summary>Có dòng từ khuôn gửi về (luồng của máy chủ nghe): chuyển sang luồng của khuôn rồi xử lý.</summary>
         private void OnLine(string remote, string line) => _post(() => Handle(remote, line));
 
+        /// <summary>Xử lý một dòng khuôn gửi tới: đưa cho từng khuôn xem có phải dòng của nó không; không khuôn nào nhận thì ghi log.</summary>
         private void Handle(string remote, string line)
         {
             _log("NHẬN", $"{remote}: {line}");
@@ -116,6 +118,7 @@ namespace Machine.Fixture
             if (!handled) _log("INFO", "Dòng này không khớp mẫu kết quả hay trả lời lệnh nào, hoặc số khuôn không có trong danh sách");
         }
 
+        /// <summary>Đổi dòng trạng thái của cổng nghe và báo ra giao diện (chỉ khi thay đổi).</summary>
         private void SetStatus(string text)
         {
             if (Status == text) return;
@@ -123,6 +126,7 @@ namespace Machine.Fixture
             StatusChanged?.Invoke(text);
         }
 
+        /// <summary>Hủy: đóng cổng nghe.</summary>
         public void Dispose()
         {
             _listener?.Dispose();

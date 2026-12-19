@@ -57,6 +57,7 @@ namespace Vision.Core
             return value;
         }
 
+        /// <summary>Đọc giá trị tham số từ JSON theo đúng kiểu đã khai báo.</summary>
         private object FromJson(JsonElement je)
         {
             if (Type == typeof(double)) return je.GetDouble();

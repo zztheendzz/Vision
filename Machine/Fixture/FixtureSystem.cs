@@ -127,6 +127,7 @@ namespace Machine.Fixture
         public FixtureHandshake CreateHandshake(Func<string, bool> confirm, Action<string> log)
             => new(_catalog, _manager, () => Enabled, Jobs, _invoke, confirm, log);
 
+        /// <summary>Hủy: đóng cổng nghe kết quả khuôn.</summary>
         public void Dispose() => Inbound.Dispose();
     }
 }

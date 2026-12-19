@@ -43,6 +43,7 @@ namespace Vision.Execution
             return set;
         }
 
+        /// <summary>Thêm node và mọi node phía trước nó (nguồn dữ liệu) vào tập cần chạy.</summary>
         private static void AddUpstream(VisionNode node, HashSet<Guid> set)
         {
             var stack = new Stack<VisionNode>();

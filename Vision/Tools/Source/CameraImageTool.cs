@@ -29,6 +29,7 @@ namespace Vision.Tools.Source
                          ChoicesKey: ParamChoices.Cameras)
         };
 
+        /// <summary>Lấy ảnh của camera đã chọn từ dữ liệu mồi của lượt chạy; không có thì báo lỗi kèm các ảnh đang có.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string camera = (input.Get<string>("Camera") ?? "").Trim();

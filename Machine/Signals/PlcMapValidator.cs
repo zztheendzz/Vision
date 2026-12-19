@@ -7,8 +7,10 @@ namespace Machine.Signals
 {
     public enum IssueLevel { Error, Warning }
 
+    /// <summary>Một vấn đề tìm thấy khi kiểm tra bản đồ tín hiệu: mức (lỗi / cảnh báo), vị trí và nội dung.</summary>
     public sealed record MapIssue(IssueLevel Level, string Where, string Message)
     {
+        /// <summary>Dạng chữ để hiển thị, vd "[Lỗi] Calib.X: địa chỉ trùng...".</summary>
         public override string ToString() => $"{(Level == IssueLevel.Error ? "[Lỗi]" : "[Cảnh báo]")} {Where}: {Message}";
     }
 
@@ -23,8 +25,10 @@ namespace Machine.Signals
     {
         private const int MaxIssues = 200;
 
+        /// <summary>Một địa chỉ đã dùng (vị trí, địa chỉ bắt đầu, số word) để dò trùng.</summary>
         private sealed record Entry(string Where, PlcAddress Address, int Length);
 
+        /// <summary>Kiểm tra bản đồ tín hiệu: địa chỉ sai định dạng, sai loại, hoặc chồng lên nhau.</summary>
         public static IReadOnlyList<MapIssue> Validate(PlcMap map)
         {
             var issues = new List<MapIssue>();
@@ -118,9 +122,11 @@ namespace Machine.Signals
             return issues;
         }
 
+        /// <summary>Dải địa chỉ dạng chữ, vd "D100–D101" (1 word thì chỉ địa chỉ đầu).</summary>
         private static string Range(PlcAddress start, int length)
             => length <= 1 || !start.TryOffset(length - 1, out var end) ? start.ToString() : $"{start}-{end}";
 
+        /// <summary>Ghép tên, quá 3 tên thì rút gọn.</summary>
         private static string Join(List<string> names)
             => names.Count <= 3 ? string.Join("; ", names) : string.Join("; ", names.Take(3)) + $"; ... (+{names.Count - 3})";
     }

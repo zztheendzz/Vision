@@ -44,9 +44,12 @@ namespace Vision.Tools.Locate
             new ParamDef("GraspOffsetRz", typeof(double), 0.0, Description: "Lệch góc gắp so với góc vật (độ)")
         };
 
+        /// <summary>Không cần nạp gì trước (file hiệu chuẩn đọc khi chạy).</summary>
         protected override void OnInitialize(ToolContext context) { }
+        /// <summary>Khi bỏ tài nguyên: xóa ma trận hiệu chuẩn đã nhớ.</summary>
         protected override void OnRelease() => _calibration.Clear();
 
+        /// <summary>Đổi vị trí vật trong ảnh (pixel) sang tọa độ robot (mm) theo file hiệu chuẩn.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             string template = input.Get<string>("CalibrationPath");

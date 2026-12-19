@@ -17,6 +17,7 @@ namespace Communication.Robot.Simulated
         };
         private bool _connected;
 
+        /// <summary>Tạo robot giả lập với giới hạn độ bù (mm, độ).</summary>
         public SimulatedRobot(RobotPointSettings settings, double maxOffsetMm = 50, double maxOffsetDeg = 30)
         {
             PointSettings = settings;
@@ -27,6 +28,7 @@ namespace Communication.Robot.Simulated
         private readonly double _maxMm, _maxDeg;
         private double _maxMoveMm = 300;
 
+        /// <summary>Tạo robot giả lập từ cấu hình thiết bị.</summary>
         public static SimulatedRobot FromConfig(DeviceConfig d) => new(
             MitsubishiPointSettings.Read(d), d.GetDouble("MaxOffsetMm", 50), d.GetDouble("MaxOffsetDeg", 30))
         { _maxMoveMm = d.GetDouble("MaxMoveMm", 300) };
@@ -37,6 +39,7 @@ namespace Communication.Robot.Simulated
         public bool ServoOn { get; private set; }
         private RobotPoint _position = new(300, 0, 200, 180, 0, 0, 7, 0);
 
+        /// <summary>Giả lập di chuyển tương đối: kiểm tra quyền, servo, giới hạn độ bù rồi cộng vào vị trí.</summary>
         public Task<RobotReply> MoveRelativeAsync(double dx, double dy, double dz, double drz, CancellationToken ct = default)
         {
             if (!HasControl) return Task.FromResult(RobotReply.Fail("Chưa có quyền điều khiển."));
@@ -49,9 +52,11 @@ namespace Communication.Robot.Simulated
             return Task.FromResult(RobotReply.Ok($"Đã di chuyển (giả lập): {LastCommand}"));
         }
 
+        /// <summary>Giả lập: trả vị trí hiện tại.</summary>
         public Task<RobotPointReply> GetCurrentPointAsync(CancellationToken ct = default)
             => Task.FromResult(_connected ? RobotPointReply.Success(_position) : RobotPointReply.Fail("Robot giả lập chưa kết nối."));
 
+        /// <summary>Giả lập di chuyển tới điểm: kiểm tra quyền, servo và quãng đi tối đa rồi đặt vị trí mới.</summary>
         public Task<RobotReply> MoveToAsync(RobotPoint target, bool linear, bool enforceDistanceLimit = true, CancellationToken ct = default)
         {
             if (!HasControl) return Task.FromResult(RobotReply.Fail("Chưa có quyền điều khiển."));
@@ -65,11 +70,14 @@ namespace Communication.Robot.Simulated
             return Task.FromResult(RobotReply.Ok($"Đã gửi (giả lập): {LastCommand}"));
         }
 
+        /// <summary>Giả lập đặt tốc độ (chỉ báo OK nếu có quyền).</summary>
         public Task<RobotReply> SetSpeedAsync(int percent, CancellationToken ct = default)
             => Task.FromResult(HasControl ? RobotReply.Ok($"Đã đặt tốc độ {percent}% (giả lập)") : RobotReply.Fail("Chưa có quyền điều khiển."));
 
+        /// <summary>Giả lập: vị trí hiện tại dạng chữ.</summary>
         public Task<string> GetPositionTextAsync(CancellationToken ct = default) => Task.FromResult(_position.ToString());
 
+        /// <summary>Giả lập chiếm quyền điều khiển.</summary>
         public Task<RobotReply> TakeControlAsync(bool stopAndReset, CancellationToken ct = default)
         {
             if (!_connected) return Task.FromResult(RobotReply.Fail("Robot giả lập chưa kết nối."));
@@ -77,15 +85,18 @@ namespace Communication.Robot.Simulated
             return Task.FromResult(RobotReply.Ok("Đã chiếm quyền điều khiển (giả lập)"));
         }
 
+        /// <summary>Giả lập trả quyền điều khiển (tắt luôn servo).</summary>
         public Task<RobotReply> ReleaseControlAsync(CancellationToken ct = default)
         {
             HasControl = false; ServoOn = false;
             return Task.FromResult(RobotReply.Ok("Đã trả quyền điều khiển (giả lập)"));
         }
 
+        /// <summary>Giả lập dừng + reset.</summary>
         public Task<RobotReply> StopAndResetAsync(CancellationToken ct = default)
             => Task.FromResult(HasControl ? RobotReply.Ok("Đã dừng + reset (giả lập)") : RobotReply.Fail("Chưa có quyền điều khiển."));
 
+        /// <summary>Giả lập bật / tắt servo (cần có quyền).</summary>
         public Task<RobotReply> SetServoAsync(bool on, CancellationToken ct = default)
         {
             if (!HasControl) return Task.FromResult(RobotReply.Fail("Chưa có quyền điều khiển."));
@@ -97,10 +108,14 @@ namespace Communication.Robot.Simulated
         /// <summary>Lệnh cuối cùng "gửi" tới robot (để kiểm thử / hiển thị).</summary>
         public string LastCommand { get; private set; } = "";
 
+        /// <summary>Giả lập: coi như đã nối.</summary>
         public Task ConnectAsync(CancellationToken ct = default) { _connected = true; return Task.CompletedTask; }
+        /// <summary>Giả lập: ngắt kết nối, mất quyền, tắt servo.</summary>
         public void Disconnect() { _connected = false; HasControl = false; ServoOn = false; }
+        /// <summary>Giả lập: coi như đã ngắt kết nối.</summary>
         public void Dispose() => _connected = false;
 
+        /// <summary>Kiểm tra độ bù trong giới hạn. Trả câu lỗi, hoặc null nếu hợp lệ.</summary>
         public string? ValidateOffset(double dx, double dy, double drz)
         {
             if (!double.IsFinite(dx) || !double.IsFinite(dy) || !double.IsFinite(drz)) return "Độ bù không phải số hợp lệ.";
@@ -111,6 +126,7 @@ namespace Communication.Robot.Simulated
 
 
 
+        /// <summary>Giả lập: danh sách điểm đang có, sắp theo tên.</summary>
         public Task<IReadOnlyList<RobotPointEntry>> ListPointsAsync(CancellationToken ct = default)
         {
             if (!_connected) throw new InvalidOperationException("Robot giả lập chưa kết nối.");
@@ -121,6 +137,7 @@ namespace Communication.Robot.Simulated
                     .ToList());
         }
 
+        /// <summary>Giả lập: đọc điểm theo tên.</summary>
         public Task<RobotPointReply> ReadPointAsync(string name, CancellationToken ct = default)
         {
             if (!_connected) return Task.FromResult(RobotPointReply.Fail("Robot giả lập chưa kết nối."));
@@ -130,6 +147,7 @@ namespace Communication.Robot.Simulated
                     : RobotPointReply.Fail($"Điểm {name} chưa có trong robot giả lập."));
         }
 
+        /// <summary>Giả lập: ghi điểm theo tên.</summary>
         public Task<RobotReply> WritePointAsync(string name, RobotPoint point, CancellationToken ct = default)
         {
             if (!_connected) return Task.FromResult(RobotReply.Fail("Robot giả lập chưa kết nối."));

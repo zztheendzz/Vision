@@ -40,6 +40,7 @@ namespace Machine.Records
         private static string FilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "history_access.json");
 
+        /// <summary>Đọc file mật khẩu xem lịch sử; không có hoặc hỏng thì null.</summary>
         private static Data? Load()
         {
             try
@@ -79,6 +80,7 @@ namespace Machine.Records
             File.WriteAllText(FilePath, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
         }
 
+        /// <summary>Kiểm tra mật khẩu xem lịch sử: đúng mật khẩu thật, mật khẩu phụ, hay sai.</summary>
         public static HistoryAccessResult Check(string password)
         {
             var data = Load();
@@ -91,9 +93,11 @@ namespace Machine.Records
             return real ? HistoryAccessResult.Real : decoy ? HistoryAccessResult.Decoy : HistoryAccessResult.Wrong;
         }
 
+        /// <summary>Băm mật khẩu kèm salt (PBKDF2) để so sánh, không lưu mật khẩu gốc.</summary>
         private static string Hash(string password, byte[] salt)
             => Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32));
 
+        /// <summary>So hai chuỗi băm với thời gian cố định (chống dò mật khẩu theo thời gian).</summary>
         private static bool Same(string a, string b)
             => CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(a), System.Text.Encoding.UTF8.GetBytes(b));
     }

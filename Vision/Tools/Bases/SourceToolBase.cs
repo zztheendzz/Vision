@@ -11,9 +11,11 @@ namespace Vision.Tools.Bases
     {
         public sealed override ToolKind Kind => ToolKind.Source;
 
+        /// <summary>Tool nguồn (ảnh camera / file): gọi thẳng Execute.</summary>
         private protected sealed override VisionToolResult RunCore(VisionToolInput input, ToolContext context)
             => Execute(input, context);
 
+        /// <summary>Phần lấy dữ liệu nguồn (lớp con viết).</summary>
         protected abstract VisionToolResult Execute(VisionToolInput input, ToolContext context);
     }
 }

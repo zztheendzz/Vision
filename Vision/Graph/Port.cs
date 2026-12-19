@@ -9,6 +9,7 @@ namespace Vision.Graph
         public string Name => Def.Name;
         public Type Type => Def.Type;
 
+        /// <summary>Tạo cổng của node theo định nghĩa (tên, kiểu dữ liệu).</summary>
         protected Port(VisionNode owner, PortDef def) { 
             Owner = owner; Def = def; }
     }
@@ -17,6 +18,7 @@ namespace Vision.Graph
     public class OutputPort : Port
     {
         public List<Connection> Connections { get; } = new();
+        /// <summary>Tạo cổng ra (nối được nhiều dây).</summary>
         public OutputPort(VisionNode owner, PortDef def) : base(owner, def) { }
     }
 
@@ -25,6 +27,7 @@ namespace Vision.Graph
     {
         public Connection? Connection { get; internal set; }
         public bool Required => Def.Required;
+        /// <summary>Tạo cổng vào (chỉ nhận một dây).</summary>
         public InputPort(VisionNode owner, PortDef def) : base(owner, def) { }
     }
 }

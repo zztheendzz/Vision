@@ -46,7 +46,9 @@ namespace Machine.Fixture
         /// <summary>Khuôn báo trạng thái một slot (B / P / R / F / I / E): (số khuôn, trạng thái).</summary>
         public event Action<int, SlotState>? SlotResult;
 
+        /// <summary>Báo giao diện vẽ lại trạng thái khuôn.</summary>
         private void Notify() => Changed?.Invoke();
+        /// <summary>Ghi một dòng log của khuôn (loại + nội dung).</summary>
         private void Log(string kind, string text) => Logged?.Invoke(kind, text);
 
         // ---------- Cấu hình ----------
@@ -117,8 +119,10 @@ namespace Machine.Fixture
         /// <summary>Thông báo gần nhất của khuôn (hiện ở ô thông báo của thiết bị).</summary>
         public string Message { get; private set; } = "";
 
+        /// <summary>Đặt dòng thông báo của khuôn rồi báo giao diện.</summary>
         private void SetMessage(string text) { Message = text; Notify(); }
 
+        /// <summary>Đặt cờ khuôn đang bận gửi lệnh rồi báo giao diện.</summary>
         private void SetBusy(bool busy) { Busy = busy; Notify(); }
 
         /// <summary>
@@ -160,6 +164,7 @@ namespace Machine.Fixture
             Notify();
         }
 
+        /// <summary>Ghi nhận khuôn đang mở / đang đóng (xóa lỗi cửa cũ) rồi báo giao diện.</summary>
         private void SetOpen(bool open)
         {
             OpenFaulted = false;
@@ -168,6 +173,7 @@ namespace Machine.Fixture
             Notify();
         }
 
+        /// <summary>Ghi nhận cửa khuôn lỗi (không rõ mở hay đóng) kèm chữ trạng thái.</summary>
         private void SetOpenFault(string stateText)
         {
             OpenFaulted = true;
@@ -203,6 +209,7 @@ namespace Machine.Fixture
             Notify();
         }
 
+        /// <summary>Danh sách tất cả khuôn trong hệ thống (để xét khóa an toàn).</summary>
         private IReadOnlyList<FixtureUnit> AllFixtures() => _all();
 
         /// <summary>
@@ -403,6 +410,7 @@ namespace Machine.Fixture
 
         private TaskCompletionSource<string>? _startReply;
 
+        /// <summary>Dòng này có phải trả lời của lệnh START không (START..._OK hoặc START..._ERROR).</summary>
         private static bool IsStartReply(string line)
         {
             string u = (line ?? "").Trim().ToUpperInvariant();
@@ -462,6 +470,7 @@ namespace Machine.Fixture
             }
         }
 
+        /// <summary>Gửi một lệnh tới khuôn, chờ trả lời và áp kết quả (mở / đóng / trạng thái...). Hết thời gian thì báo lỗi.</summary>
         private async Task SendCommandAsync(ITransport transport, FixtureCommand command, int timeoutMs = 0)
         {
             if (timeoutMs <= 0) timeoutMs = ReplyTimeoutMs;
@@ -559,9 +568,11 @@ namespace Machine.Fixture
         /// <summary>Khuôn đang mở (hoặc chưa rõ) và mở được theo khóa an toàn lúc này; trả về lý do nếu không.</summary>
         public string? WhyCannotOpen() => IsOpen == true ? "đã mở" : OpenBlockReason();
 
+        /// <summary>Lý do khuôn này chưa được mở theo khóa an toàn (khuôn trên/dưới, chế độ mở); null là được mở.</summary>
         private string? OpenBlockReason(bool ignoreBelow = false)
             => FixtureInterlock.OpenBlockReason(this, AllFixtures(), _jobBlockReason(FixtureNo), ignoreBelow);
 
+        /// <summary>Kiểm tra khóa an toàn trước khi gửi lệnh (mở, đóng, START...). Trả lý do bị chặn, hoặc null nếu được gửi.</summary>
         private async Task<string?> CheckInterlockAsync(ITransport transport, FixtureCommand command)
         {
             switch (command)
@@ -606,6 +617,7 @@ namespace Machine.Fixture
 
         // ---------- Đọc trả lời ----------
 
+        /// <summary>Áp trả lời của khuôn vào trạng thái: cửa mở/đóng, kết quả test của slot, hoặc kết quả kiểm cảm biến.</summary>
         private void ApplyReply(FixtureCommand command, string reply, int ss, FixtureProtocol protocol)
         {
             if (command == FixtureCommand.CheckSensor)

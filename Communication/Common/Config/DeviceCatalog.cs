@@ -21,6 +21,7 @@ namespace Communication.Common.Config
 
         // ---------- Cài đặt chung ----------
 
+        /// <summary>Đọc giá trị ô cấu hình chung của một loại thiết bị (vd Khuôn: Hs.PlacedBit). Chưa lưu thì lấy giá trị mặc định trong DeviceSchemas.</summary>
         public string GetGroupValue(DeviceType type, string key)
         {
             if (Groups.TryGetValue(type.ToString(), out var g) && g.TryGetValue(key, out var v)) return v;
@@ -34,6 +35,7 @@ namespace Communication.Common.Config
             return v.Length > 0 ? v : DeviceSchemas.For(type).FindGroup(key)?.Default ?? "";
         }
 
+        /// <summary>Ghi giá trị ô cấu hình chung của một loại thiết bị (tạo nhóm nếu chưa có). Chưa lưu xuống file, phải gọi Save.</summary>
         public void SetGroupValue(DeviceType type, string key, string value)
         {
             if (!Groups.TryGetValue(type.ToString(), out var g))
@@ -56,6 +58,7 @@ namespace Communication.Common.Config
             return $"{prefix} {n}";
         }
 
+        /// <summary>Thêm một thiết bị mới theo loại: tự đặt tên, bật/tắt mặc định và gán PLC nguồn đầu tiên (nếu loại đó cần PLC).</summary>
         public DeviceConfig AddDevice(DeviceType type)
         {
             var schema = DeviceSchemas.For(type);
@@ -131,6 +134,7 @@ namespace Communication.Common.Config
             return affected;
         }
 
+        /// <summary>Danh sách thiết bị đang lấy tín hiệu từ PLC này (để cảnh báo trước khi xóa PLC).</summary>
         public List<DeviceConfig> UsersOfPlc(DeviceConfig plc)
             => Devices.Where(d => d.SourcePlcId == plc.Id).ToList();
 

@@ -9,10 +9,12 @@ namespace Vision.Project
     {
         public IReadOnlyList<string> Errors { get; }
 
+        /// <summary>Lỗi mở công thức, kèm danh sách từng lỗi.</summary>
         public RecipeException(IReadOnlyList<string> errors)
             : base("Không mở được recipe:\n - " + string.Join("\n - ", errors))
             => Errors = errors;
 
+        /// <summary>Lỗi mở công thức với một lỗi duy nhất.</summary>
         public RecipeException(string error) : this(new[] { error }) { }
     }
 }

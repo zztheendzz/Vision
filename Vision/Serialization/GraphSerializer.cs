@@ -36,12 +36,14 @@ namespace Vision.Tools
 
         // ================= GHI =================
 
+        /// <summary>Đổi đồ thị thành chữ JSON (để lưu công thức).</summary>
         public static string ToJson(VisionGraph graph, string name = "")
         {
             var dto = ToDto(graph, name);
             return JsonSerializer.Serialize(dto, Options);
         }
 
+        /// <summary>Lưu đồ thị ra file công thức (ghi file tạm rồi thay).</summary>
         public static void Save(VisionGraph graph, string path, string? name = null)
         {
             string json = ToJson(graph, name ?? Path.GetFileNameWithoutExtension(path));
@@ -55,6 +57,7 @@ namespace Vision.Tools
             else File.Move(temp, path);
         }
 
+        /// <summary>Đổi đồ thị thành dữ liệu lưu được: node, tham số, dây nối.</summary>
         public static RecipeDto ToDto(VisionGraph graph, string name = "")
         {
             var dto = new RecipeDto { Name = name };
@@ -83,6 +86,7 @@ namespace Vision.Tools
 
         // ================= ĐỌC =================
 
+        /// <summary>Đọc file công thức thành đồ thị; lỗi đọc file thì ném RecipeException.</summary>
         public static LoadedRecipe Load(string path)
         {
             string json;
@@ -91,6 +95,7 @@ namespace Vision.Tools
             return FromJson(json);
         }
 
+        /// <summary>Đọc chữ JSON thành đồ thị; sai định dạng thì ném RecipeException.</summary>
         public static LoadedRecipe FromJson(string json)
         {
             RecipeDto? dto;
@@ -101,6 +106,7 @@ namespace Vision.Tools
             return FromDto(dto);
         }
 
+        /// <summary>Dựng lại đồ thị từ dữ liệu đã lưu: kiểm phiên bản, tạo node, áp tham số, nối dây. Gom lỗi và cảnh báo.</summary>
         public static LoadedRecipe FromDto(RecipeDto dto)
         {
             if (dto.FormatVersion > CurrentFormatVersion)
@@ -172,6 +178,7 @@ namespace Vision.Tools
             return new LoadedRecipe(dto.Name, graph, warnings);
         }
 
+        /// <summary>Áp các tham số đã lưu vào node; tham số lạ hoặc sai kiểu thì ghi cảnh báo / lỗi.</summary>
         private static void ApplyParameters(
             VisionNode node, NodeDto dto, string label, List<string> errors, List<string> warnings)
         {

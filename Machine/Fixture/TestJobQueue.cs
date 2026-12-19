@@ -103,11 +103,13 @@ namespace Machine.Fixture
 
         // ---------- Đọc ra ----------
 
+        /// <summary>Bản sao danh sách mã QR đang chờ đưa vào khuôn (an toàn khi đọc từ luồng khác).</summary>
         public IReadOnlyList<QueuedCode> QueueSnapshot()
         {
             lock (_lock) return _queue.Select(q => new QueuedCode { Code = q.Code, At = q.At, Confirmed = q.Confirmed }).ToList();
         }
 
+        /// <summary>Bản sao danh sách việc test đang chạy ở từng khuôn, sắp theo số khuôn.</summary>
         public IReadOnlyList<FixtureJob> JobsSnapshot()
         {
             lock (_lock)
@@ -143,12 +145,14 @@ namespace Machine.Fixture
             if (added) Changed?.Invoke();
         }
 
+        /// <summary>Xác nhận mọi mã đang chờ (cho phép đưa vào khuôn) rồi lưu file.</summary>
         public void ConfirmAll()
         {
             lock (_lock) { foreach (var q in _queue) q.Confirmed = true; Save(); }
             Changed?.Invoke();
         }
 
+        /// <summary>Xóa một mã khỏi hàng chờ rồi lưu file.</summary>
         public void RemoveQueued(string code)
         {
             lock (_lock) { _queue.RemoveAll(q => q.Code == code); Save(); }
@@ -406,6 +410,7 @@ namespace Machine.Fixture
 
         // ---------- File ----------
 
+        /// <summary>Đọc lại hàng chờ và các việc test từ file khi mở app (để tắt app không mất mã đang chạy).</summary>
         private void Load()
         {
             try
@@ -432,6 +437,7 @@ namespace Machine.Fixture
             }
         }
 
+        /// <summary>Lưu hàng chờ và việc test xuống file test_jobs.json (ghi file tạm rồi thay file thật).</summary>
         private void Save()
         {
             try
@@ -448,6 +454,7 @@ namespace Machine.Fixture
             }
         }
 
+        /// <summary>Ghi log của hàng đợi test ("TEST" hoặc "LỖI").</summary>
         private void Log(string text, bool error = false) => _log(error ? "LỖI" : "TEST", text);
     }
 }

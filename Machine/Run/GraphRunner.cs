@@ -68,10 +68,12 @@ namespace Machine.Run
         private readonly OffsetDispatcher _dispatcher;
         private long _cycleId;
 
+        /// <summary>Tạo bộ chạy đồ thị, dùng bộ ghi độ bù xuống PLC.</summary>
         public GraphRunner(OffsetDispatcher dispatcher) => _dispatcher = dispatcher;
 
         // ================= 1. KẾ HOẠCH =================
 
+        /// <summary>Lập kế hoạch chạy đồ thị theo FOV: tra bảng FOV để chọn nhánh / camera / đường dẫn file. Có lỗi cấu hình thì trả lỗi, không chạy.</summary>
         public static RunPlan Plan(
             VisionGraph graph,
             RunMode mode,

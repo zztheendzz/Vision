@@ -18,6 +18,7 @@ namespace Vision.Tools.Registry
         public string Group { get; init; } = "";
         public string Description { get; init; } = "";
 
+        /// <summary>Gắn lên lớp tool: Id (dùng trong file công thức) và tên hiển thị trong hộp công cụ.</summary>
         public VisionToolAttribute(string id, string displayName)
         {
             Id = id;

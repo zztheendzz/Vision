@@ -25,6 +25,7 @@ namespace Vision.Execution
         public Dictionary<Guid, NodeRun> Nodes { get; } = new();
         public NodeRun this[VisionNode node] => Nodes[node.Id];
 
+        /// <summary>Giải phóng kết quả của mọi node trong lượt chạy.</summary>
         public void Dispose()
         {
             foreach (var r in Nodes.Values) r.Result?.Dispose();
@@ -36,16 +37,19 @@ namespace Vision.Execution
     {
         private readonly IVisionLogger _logger;
 
+        /// <summary>Tạo bộ chạy đồ thị; không truyền log thì dùng log rỗng.</summary>
         public GraphExecutor(IVisionLogger? logger = null)
             => _logger = logger ?? NullVisionLogger.Instance;
 
         /// <summary>Bắn sau khi mỗi node xong. Có thể đến từ thread nền: UI phải qua Dispatcher.</summary>
         public event Action<VisionNode, NodeRun>? NodeFinished;
 
+        /// <summary>Chạy đồ thị trên luồng nền (không làm đơ giao diện).</summary>
         public Task<GraphRunResult> RunAsync(
             VisionGraph graph, RunOptions? options = null, CancellationToken ct = default)
             => Task.Run(() => Run(graph, options, ct), ct);
 
+        /// <summary>Chạy đồ thị theo thứ tự topo: bỏ qua node ngoài nhánh, gom đầu vào từ dây nối, chạy từng tool và lưu kết quả từng node.</summary>
         public GraphRunResult Run(
             VisionGraph graph, RunOptions? options = null, CancellationToken ct = default)
         {
@@ -172,6 +176,7 @@ namespace Vision.Execution
             return skip;
         }
 
+        /// <summary>Tính các node KHÔNG chạy: theo nhánh bảng FOV chọn (nếu có), không thì theo camera của FOV.</summary>
         private static HashSet<Guid> ComputeOffBranch(
             IReadOnlyList<VisionNode> order, Dictionary<Guid, Dictionary<string, object?>> effective, RunOptions options)
         {
@@ -211,6 +216,7 @@ namespace Vision.Execution
             return off;
         }
 
+        /// <summary>Lập tham số hiệu lực cho từng node lúc bắt đầu lượt (tham số node + ghi đè), để UI sửa giữa chừng không ảnh hưởng lượt đang chạy.</summary>
         private static Dictionary<Guid, Dictionary<string, object?>> BuildEffectiveParameters(
             VisionGraph graph, RunOptions options)
         {

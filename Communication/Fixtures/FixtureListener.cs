@@ -46,6 +46,7 @@ namespace Communication.Fixtures
             _ = AcceptLoopAsync(_cts.Token);
         }
 
+        /// <summary>Vòng chờ khuôn nối vào cổng nghe; mỗi kết nối mới chạy một vòng đọc riêng (ClientLoopAsync).</summary>
         private async Task AcceptLoopAsync(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
@@ -60,6 +61,7 @@ namespace Communication.Fixtures
             }
         }
 
+        /// <summary>Đọc liên tục dữ liệu một khuôn gửi tới, tách từng dòng và báo ra ngoài, tới khi khuôn ngắt hoặc dừng nghe.</summary>
         private async Task ClientLoopAsync(TcpClient client, CancellationToken ct)
         {
             string remote = client.Client.RemoteEndPoint?.ToString() ?? "?";
@@ -130,6 +132,7 @@ namespace Communication.Fixtures
             return lines;
         }
 
+        /// <summary>Tìm vị trí chuỗi ký tự kết thúc trong bộ đệm; không có thì -1.</summary>
         private static int IndexOf(List<byte> buffer, byte[] term)
         {
             for (int i = 0; i + term.Length <= buffer.Count; i++)
@@ -141,6 +144,7 @@ namespace Communication.Fixtures
             return -1;
         }
 
+        /// <summary>Dừng nghe: hủy các vòng đọc và đóng cổng.</summary>
         public void Dispose()
         {
             _cts.Cancel();

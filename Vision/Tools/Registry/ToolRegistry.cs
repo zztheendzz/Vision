@@ -17,6 +17,7 @@ namespace Vision.Tools.Registry
         private static readonly List<string> _errors = new();
         private static readonly object _lock = new();
 
+        /// <summary>Lúc chương trình bắt đầu: tự quét và đăng ký mọi tool có gắn [VisionTool].</summary>
         static ToolRegistry() => Scan(typeof(ToolRegistry).Assembly);
 
         public static IReadOnlyCollection<ToolDescriptor> All { get { lock (_lock) return _map.Values.ToList(); } }
@@ -25,6 +26,7 @@ namespace Vision.Tools.Registry
         /// <summary>Các tool bị từ chối khi đăng ký và lý do. Nên ghi log lúc khởi động.</summary>
         public static IReadOnlyList<string> Errors { get { lock (_lock) return _errors.ToList(); } }
 
+        /// <summary>Lấy mô tả tool theo Id; không có thì báo lỗi kèm danh sách tool đã đăng ký.</summary>
         public static ToolDescriptor Get(string id)
         {
             lock (_lock)
@@ -39,11 +41,13 @@ namespace Vision.Tools.Registry
             }
         }
 
+        /// <summary>Lấy mô tả tool theo Id; không có thì false.</summary>
         public static bool TryGet(string id, out ToolDescriptor descriptor)
         {
             lock (_lock) return _map.TryGetValue(id, out descriptor!);
         }
 
+        /// <summary>Tạo một tool mới theo Id.</summary>
         public static IVisionTool Create(string id) => Get(id).Create();
 
         /// <summary>Quét thêm assembly khác (plugin, project tool riêng).</summary>
@@ -57,6 +61,7 @@ namespace Vision.Tools.Registry
             }
         }
 
+        /// <summary>Đăng ký một tool; Id trùng thì báo lỗi.</summary>
         private static void Register(Type type, VisionToolAttribute attr)
         {
             try
@@ -75,6 +80,7 @@ namespace Vision.Tools.Registry
             }
         }
 
+        /// <summary>Dựng mô tả tool từ attribute: kiểm Id, tên hiển thị, kiểu lớp, tên cổng / tham số không trùng.</summary>
         private static ToolDescriptor Build(Type type, VisionToolAttribute attr)
         {
             if (string.IsNullOrWhiteSpace(attr.Id)) throw new InvalidOperationException("Id rỗng");
@@ -107,6 +113,7 @@ namespace Vision.Tools.Registry
                 sample.Inputs.ToList(), sample.Outputs.ToList(), sample.Parameters.ToList());
         }
 
+        /// <summary>Báo lỗi nếu có tên bị trùng (cổng / tham số).</summary>
         private static void Unique(string what, IEnumerable<string> names)
         {
             var dup = names.GroupBy(n => n).FirstOrDefault(g => g.Count() > 1);

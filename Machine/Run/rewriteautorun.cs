@@ -8,6 +8,7 @@ using Communication.Plc;
 
 namespace Machine.Run
 {
+    /// <summary>Bản viết lại (thử nghiệm) cài đặt tự động: tên PLC, thanh ghi FOV, các bit... (chưa dùng trong vòng chạy chính).</summary>
     public class Rewriteautorun(
             string PlcName,
             string FovRegister,
@@ -18,6 +19,7 @@ namespace Machine.Run
             string QrOkBit,
             string QrFailBit)
     {
+        /// <summary>Kiểm tra các địa chỉ trong cài đặt: trống, sai loại hay trùng nhau. Trả danh sách lỗi.</summary>
         public IReadOnlyList<string> Validate()
         {
             var error = new List<string>();

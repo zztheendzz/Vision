@@ -8,6 +8,7 @@ namespace Vision.Graph
         public IReadOnlyList<VisionNode> Nodes => _nodes;
         public IReadOnlyList<Connection> Connections => _connections;
 
+        /// <summary>Thêm một node mới vào đồ thị theo tên tool, tại vị trí (x, y) trên màn hình.</summary>
         public VisionNode AddNode(string toolName, double x = 0, double y = 0, Guid? id = null)
         {
             var node = new VisionNode(toolName, id) { X = x, Y = y };
@@ -15,6 +16,7 @@ namespace Vision.Graph
             return node;
         }
 
+        /// <summary>Xóa node khỏi đồ thị cùng mọi dây nối với nó, rồi giải phóng node.</summary>
         public void RemoveNode(VisionNode node)
         {
             foreach (var c in _connections.Where(c => c.From.Owner == node || c.To.Owner == node).ToList())
@@ -23,6 +25,7 @@ namespace Vision.Graph
             node.Dispose();
         }
 
+        /// <summary>Nối dây giữa hai cổng. Báo lỗi nếu nối vào chính nó, sai kiểu dữ liệu, cổng vào đã có dây, hoặc tạo vòng lặp.</summary>
         public Connection Connect(OutputPort from, InputPort to)
         {
             if (from.Owner == to.Owner)
@@ -41,6 +44,7 @@ namespace Vision.Graph
             return c;
         }
 
+        /// <summary>Tháo một dây nối.</summary>
         public void Disconnect(Connection c)
         {
             c.From.Connections.Remove(c);
@@ -88,6 +92,7 @@ namespace Vision.Graph
             return false;
         }
 
+        /// <summary>Giải phóng mọi node và xóa dây nối.</summary>
         public void Dispose()
         {
             foreach (var n in _nodes) n.Dispose();

@@ -28,12 +28,15 @@ namespace Communication.Plc.Mitsubishi
         private Process? _bridge;
         private bool _connected;
 
+        /// <summary>Tạo PLC kiểu MX Component theo số trạm logic (đặt trong Communication Setting Utility).</summary>
         public MitsubishiMxPlc(int logicalStation) => _station = logicalStation;
 
+        /// <summary>Tạo PLC MX Component từ cấu hình thiết bị (ô StationNo).</summary>
         public static MitsubishiMxPlc FromConfig(DeviceConfig d) => new(d.GetInt("StationNo", 1));
 
         public bool IsConnected => _connected && _bridge is { HasExited: false };
 
+        /// <summary>Kiểm tra PLC còn trả lời không bằng cách đọc thử M0. Chưa nối thì bỏ qua (null).</summary>
         public async Task<string?> ProbeAsync(CancellationToken ct = default)
         {
             if (!_connected) return null;
@@ -49,6 +52,7 @@ namespace Communication.Plc.Mitsubishi
         }
         public string Description => $"MX Component trạm {_station} (qua MxBridge x86)";
 
+        /// <summary>Khởi động chương trình trung gian MxBridge.exe (x86) và mở kết nối MX Component tới PLC.</summary>
         public async Task ConnectAsync(CancellationToken ct = default)
         {
             Disconnect();
@@ -86,6 +90,7 @@ namespace Communication.Plc.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Ngắt kết nối: báo MxBridge đóng và dừng chương trình trung gian.</summary>
         public void Disconnect()
         {
             _connected = false;
@@ -104,6 +109,7 @@ namespace Communication.Plc.Mitsubishi
             KillBridge();
         }
 
+        /// <summary>Tắt hẳn chương trình MxBridge (khi nó không trả lời).</summary>
         private void KillBridge()
         {
             _connected = false;
@@ -114,6 +120,7 @@ namespace Communication.Plc.Mitsubishi
             try { process.Dispose(); } catch { }
         }
 
+        /// <summary>Tìm file MxBridge.exe cạnh app hoặc trong thư mục MxBridge. Không thấy thì null.</summary>
         private static string? FindBridge()
         {
             string baseDir = AppContext.BaseDirectory;
@@ -152,6 +159,7 @@ namespace Communication.Plc.Mitsubishi
             throw new IOException("PLC (MX): " + (line.StartsWith("ERR ", StringComparison.Ordinal) ? line[4..] : line));
         }
 
+        /// <summary>Gửi một lệnh chữ tới MxBridge và chờ trả lời (có khóa, mỗi lúc một lệnh).</summary>
         private async Task<string> CommandAsync(string command, CancellationToken ct)
         {
             if (!_connected) throw new InvalidOperationException("Chưa kết nối PLC (MX Component).");
@@ -160,20 +168,25 @@ namespace Communication.Plc.Mitsubishi
             finally { _lock.Release(); }
         }
 
+        /// <summary>Đổi chữ trả về từ MxBridge thành số; không phải số thì báo lỗi.</summary>
         private static int ParseValue(string text)
             => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)
                 ? v
                 : throw new IOException("PLC (MX): trả lời không phải số: " + text);
 
+        /// <summary>Đọc bit qua MxBridge (lệnh GET). Khác 0 là true.</summary>
         public async Task<bool> ReadBitAsync(string address, CancellationToken ct = default)
             => ParseValue(await CommandAsync($"GET {address}", ct).ConfigureAwait(false)) != 0;
 
+        /// <summary>Ghi bit qua MxBridge (lệnh SET).</summary>
         public Task WriteBitAsync(string address, bool value, CancellationToken ct = default)
             => CommandAsync($"SET {address} {(value ? 1 : 0)}", ct);
 
+        /// <summary>Đọc thanh ghi 16 bit qua MxBridge (lệnh GET).</summary>
         public async Task<short> ReadWordAsync(string address, CancellationToken ct = default)
             => unchecked((short)ParseValue(await CommandAsync($"GET {address}", ct).ConfigureAwait(false)));
 
+        /// <summary>Ghi thanh ghi 16 bit qua MxBridge (lệnh SET); giá trị ngoài -32768..32767 thì báo lỗi.</summary>
         public Task WriteWordAsync(string address, int value, CancellationToken ct = default)
         {
             if (value < short.MinValue || value > short.MaxValue)
@@ -181,6 +194,7 @@ namespace Communication.Plc.Mitsubishi
             return CommandAsync($"SET {address} {value.ToString(CultureInfo.InvariantCulture)}", ct);
         }
 
+        /// <summary>Hủy: ngắt kết nối và giải phóng khóa.</summary>
         public void Dispose() { Disconnect(); _lock.Dispose(); }
     }
 }

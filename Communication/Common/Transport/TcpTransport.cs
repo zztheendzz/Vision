@@ -13,6 +13,7 @@ namespace Communication.Common.Transport
         private NetworkStream? _stream;
         private readonly List<byte> _buffer = new();
 
+        /// <summary>Tạo kênh TCP với thông số cho trước (chưa nối).</summary>
         public TcpTransport(TcpOptions options) => _opt = options;
 
         public bool IsConnected => _client?.Connected == true;
@@ -38,6 +39,7 @@ namespace Communication.Common.Transport
             catch (Exception ex) { return Task.FromResult<string?>(ex.Message); }
         }
 
+        /// <summary>Nối TCP tới thiết bị, có giới hạn thời gian chờ (ConnectTimeoutMs). Kết nối cũ (nếu có) bị đóng trước.</summary>
         public async Task ConnectAsync(CancellationToken ct = default)
         {
             Disconnect();
@@ -73,6 +75,7 @@ namespace Communication.Common.Transport
             _buffer.Clear();
         }
 
+        /// <summary>Đóng kết nối TCP và xóa dữ liệu còn trong bộ đệm nhận.</summary>
         public void Disconnect()
         {
             try { _stream?.Dispose(); } catch { }
@@ -82,6 +85,7 @@ namespace Communication.Common.Transport
             _buffer.Clear();
         }
 
+        /// <summary>Gửi một dòng chữ, không chờ trả lời. Có khóa để không chen với lệnh khác đang gửi.</summary>
         public async Task SendAsync(string text, CancellationToken ct = default)
         {
             await _lock.WaitAsync(ct).ConfigureAwait(false);
@@ -89,6 +93,7 @@ namespace Communication.Common.Transport
             finally { _lock.Release(); }
         }
 
+        /// <summary>Gửi một lệnh và chờ MỘT dòng trả lời (kết thúc bằng RxTerminator), quá timeoutMs thì báo lỗi.</summary>
         public Task<string> RequestAsync(string text, int timeoutMs, CancellationToken ct = default)
             => RequestCoreAsync(text, timeoutMs, anyLineEnd: false, ct);
 
@@ -99,6 +104,7 @@ namespace Communication.Common.Transport
         public Task<string> RequestAnyLineEndAsync(string text, int timeoutMs, CancellationToken ct = default)
             => RequestCoreAsync(text, timeoutMs, anyLineEnd: true, ct);
 
+        /// <summary>Lõi của RequestAsync: bỏ dữ liệu cũ còn sót, gửi lệnh, rồi chờ một dòng trả lời trong thời gian cho phép.</summary>
         private async Task<string> RequestCoreAsync(string text, int timeoutMs, bool anyLineEnd, CancellationToken ct)
         {
             await _lock.WaitAsync(ct).ConfigureAwait(false);
@@ -147,9 +153,11 @@ namespace Communication.Common.Transport
             finally { _lock.Release(); }
         }
 
+        /// <summary>Lấy luồng mạng; chưa kết nối thì ném lỗi.</summary>
         private NetworkStream RequireStream()
             => _stream ?? throw new InvalidOperationException("Chưa kết nối " + Description);
 
+        /// <summary>Ghi chữ + ký tự kết thúc ra mạng.</summary>
         private async Task WriteAsync(string text, CancellationToken ct)
         {
             var stream = RequireStream();
@@ -175,6 +183,7 @@ namespace Communication.Common.Transport
             }
         }
 
+        /// <summary>Đọc tới khi có đủ một dòng (gặp ký tự kết thúc), trả nội dung dòng đó. anyLineEnd = true thì \r hay \n đều tính là hết dòng.</summary>
         private async Task<string> ReadFrameAsync(CancellationToken ct, bool anyLineEnd = false)
         {
             var stream = RequireStream();
@@ -210,6 +219,7 @@ namespace Communication.Common.Transport
             }
         }
 
+        /// <summary>Tìm vị trí chuỗi ký tự kết thúc trong bộ đệm nhận; không có thì -1.</summary>
         private int IndexOf(byte[] term)
         {
             for (int i = 0; i + term.Length <= _buffer.Count; i++)
@@ -221,6 +231,7 @@ namespace Communication.Common.Transport
             return -1;
         }
 
+        /// <summary>Hủy kênh TCP: ngắt kết nối và giải phóng khóa.</summary>
         public void Dispose() { Disconnect(); _lock.Dispose(); }
     }
 }

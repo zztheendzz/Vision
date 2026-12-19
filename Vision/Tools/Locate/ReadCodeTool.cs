@@ -77,6 +77,7 @@ namespace Vision.Tools.Locate
             new ParamDef("Expected",   typeof(string),     "", Description: "Để trống = không kiểm. Có giá trị: nội dung mã phải chứa chuỗi này, không thì NG")
         };
 
+        /// <summary>Kiểm tra tham số Polarity hợp lệ (any, dark_on_light, light_on_dark).</summary>
         protected override void ValidateRules(VisionToolInput p, List<string> errors)
         {
             string pol = (p.Get<string>("Polarity") ?? "").Trim();
@@ -84,6 +85,7 @@ namespace Vision.Tools.Locate
                 errors.Add("Polarity phải là any, dark_on_light hoặc light_on_dark");
         }
 
+        /// <summary>Đọc mã QR / mã vạch trong ảnh xám (hoặc trong Region). Không đọc được, hoặc nội dung không chứa Expected → NoResult.</summary>
         protected override VisionToolResult Execute(VisionToolInput input, ToolContext context)
         {
             var image = input.Get<HImage>("Image");                       // chỉ mượn

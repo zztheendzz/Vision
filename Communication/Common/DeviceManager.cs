@@ -13,6 +13,7 @@ namespace Communication.Common
         private readonly Dictionary<Guid, IDeviceLink> _links = new();
         private readonly object _gate = new();
 
+        /// <summary>Tạo bộ quản lý kết nối, dùng danh sách thiết bị đã cấu hình.</summary>
         public DeviceManager(DeviceCatalog catalog) => _catalog = catalog;
 
         /// <summary>Nối thiết bị. Trả về mô tả kết nối, hoặc null nếu thiết bị này không có gì để nối.</summary>
@@ -35,6 +36,7 @@ namespace Communication.Common
             return link.Description;
         }
 
+        /// <summary>Ngắt kết nối một thiết bị theo Id và giải phóng nó.</summary>
         public void Disconnect(Guid id)
         {
             IDeviceLink? link;
@@ -45,6 +47,7 @@ namespace Communication.Common
             try { link.Disconnect(); } finally { link.Dispose(); }
         }
 
+        /// <summary>Ngắt kết nối mọi thiết bị đang nối (bỏ qua lỗi từng cái).</summary>
         public void DisconnectAll()
         {
             List<IDeviceLink> all;
@@ -79,6 +82,7 @@ namespace Communication.Common
             finally { Interlocked.Exchange(ref _probing, 0); }
         }
 
+        /// <summary>Hỏi thăm (probe) mọi thiết bị hỗ trợ IProbeable cùng lúc; thiết bị không trả lời thì báo mất kết nối.</summary>
         private async Task ProbeCoreAsync()
         {
             {
@@ -106,8 +110,10 @@ namespace Communication.Common
             }
         }
 
+        /// <summary>Thiết bị này đang nối không.</summary>
         public bool IsConnected(Guid id) => GetLink(id)?.IsConnected == true;
 
+        /// <summary>Lấy đối tượng kết nối của thiết bị theo Id; chưa nối thì null.</summary>
         public IDeviceLink? GetLink(Guid id)
         {
             lock (_gate) return _links.TryGetValue(id, out var l) ? l : null;
@@ -117,9 +123,11 @@ namespace Communication.Common
         public IReadOnlyList<(DeviceConfig Config, IRobotDriver Driver)> ConnectedRobots()
             => Connected<IRobotDriver>(DeviceType.Robot);
 
+        /// <summary>Các camera đang nối, theo thứ tự trong danh sách thiết bị.</summary>
         public IReadOnlyList<(DeviceConfig Config, HalconCamera Camera)> ConnectedCameras()
             => Connected<HalconCamera>(DeviceType.Camera);
 
+        /// <summary>Các PLC đang nối, theo thứ tự trong danh sách thiết bị.</summary>
         public IReadOnlyList<(DeviceConfig Config, IPlcDriver Driver)> ConnectedPlcs()
             => Connected<IPlcDriver>(DeviceType.PLC);
 
@@ -142,6 +150,7 @@ namespace Communication.Common
             return ConnectedPlcs().Select(p => p.Driver).FirstOrDefault();
         }
 
+        /// <summary>Lấy các thiết bị cùng loại đang nối, kèm cấu hình của chúng.</summary>
         private List<(DeviceConfig, T)> Connected<T>(DeviceType type) where T : class, IDeviceLink
         {
             var result = new List<(DeviceConfig, T)>();
@@ -150,6 +159,7 @@ namespace Communication.Common
             return result;
         }
 
+        /// <summary>Hủy bộ quản lý: ngắt mọi kết nối.</summary>
         public void Dispose() => DisconnectAll();
     }
 }

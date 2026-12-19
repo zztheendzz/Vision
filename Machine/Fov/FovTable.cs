@@ -68,12 +68,14 @@ namespace Machine.Fov
         /// <summary>Lỗi của lần Load gần nhất (file hỏng...); null nếu bình thường.</summary>
         public string? LoadError { get; private set; }
 
+        /// <summary>Tạo bảng FOV. Mặc định file %AppData%\VisionGraph\fov.json.</summary>
         public FovTable(string? filePath = null)
         {
             FilePath = filePath ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "fov.json");
         }
 
+        /// <summary>Đọc bảng FOV từ file. Chưa có file thì bảng rỗng; file hỏng thì ghi lỗi vào LoadError.</summary>
         public  void Load()
         {
             LoadError = null;
@@ -89,6 +91,7 @@ namespace Machine.Fov
             }
         }
 
+        /// <summary>Lưu bảng FOV xuống file (bỏ dấu cách thừa trong các ô trước khi lưu).</summary>
         public void Save(IEnumerable<FovEntry> entries)
         {
             Entries = entries.Select(e => new FovEntry
@@ -156,6 +159,7 @@ namespace Machine.Fov
             return null;
         }
 
+        /// <summary>Tìm dòng của một số FOV trong bảng; không có thì null.</summary>
         public FovEntry? Find(int fov) => Entries.FirstOrDefault(e => e.Fov == fov);
     }
 }

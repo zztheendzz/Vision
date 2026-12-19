@@ -16,12 +16,14 @@ namespace Vision.Calibration
         private string? _path;
         private DateTime _stamp;
 
+        /// <summary>Xóa ma trận hiệu chuẩn đã nhớ (lần sau đọc lại file).</summary>
         public void Clear()
         {
             _affine = null;
             _path = null;
         }
 
+        /// <summary>Lấy ma trận hiệu chuẩn từ file; file không đổi thì dùng lại bản đã đọc. Lỗi thì trả false kèm lý do.</summary>
         public bool TryGet(string path, out Affine2D affine, out string? error)
         {
             error = null;

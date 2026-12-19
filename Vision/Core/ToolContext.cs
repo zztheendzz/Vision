@@ -58,6 +58,7 @@ namespace Vision.Core
             return RecipeData.TryResolve(path, forWrite, out path, out error);
         }
 
+        /// <summary>Tạo ngữ cảnh chạy tool: chế độ chạy, token hủy, log, có cần ảnh hiển thị, số FOV và các đường dẫn ghi đè.</summary>
         public ToolContext(
             RunMode mode = RunMode.DryRun,
             CancellationToken cancellationToken = default,
@@ -82,6 +83,7 @@ namespace Vision.Core
                    string.IsNullOrWhiteSpace(modelPath) ? ModelPathOverride : modelPath,
                    string.IsNullOrWhiteSpace(calibrationPath) ? CalibrationPathOverride : calibrationPath);
 
+        /// <summary>Bản sao ngữ cảnh với log khác.</summary>
         public ToolContext WithLogger(IVisionLogger logger)
             => new(Mode, CancellationToken, logger, NeedDisplay, Fov, ModelPathOverride, CalibrationPathOverride);
     }

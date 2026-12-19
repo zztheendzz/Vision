@@ -16,6 +16,7 @@ namespace Vision
     /// </summary>
     public partial class MainWindow : Window
     {
+        /// <summary>Mở cửa sổ chính.</summary>
         public MainWindow()
         {
             InitializeComponent();

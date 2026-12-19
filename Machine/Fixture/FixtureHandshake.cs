@@ -57,8 +57,10 @@ namespace Machine.Fixture
             _log = log;
         }
 
+        /// <summary>Đọc ô cấu hình chung của Khuôn (vd "Hs.PlacedBit" → "M740"), bỏ dấu cách thừa. Ô trống thì lấy giá trị mặc định.</summary>
         private string Group(string key) => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, key).Trim();
 
+        /// <summary>Đọc ô cấu hình chung của Khuôn dạng số nguyên, ép vào khoảng min..max; sai định dạng thì trả fallback.</summary>
         private int GroupInt(string key, int fallback, int min, int max)
             => int.TryParse(Group(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? Math.Clamp(v, min, max) : fallback;
 
@@ -87,8 +89,10 @@ namespace Machine.Fixture
             return null;
         }
 
+        /// <summary>Dừng vòng bắt tay robot – khuôn.</summary>
         public void Stop() => _cts?.Cancel();
 
+        /// <summary>Vòng bắt tay robot – khuôn chạy nền: khởi động (đóng hết khuôn), chờ M740 = 1 → đọc số khuôn D642 → hạ M740 → kiểm có hàng → đóng + START; đồng thời theo dõi robot gắp hàng ra và tự mở khuôn.</summary>
         private async Task LoopAsync(IPlcDriver plc, string plcName, string placed, string reg, int closeDelay, int pollMs, CancellationToken ct)
         {
             string? stopReason = null;
@@ -368,6 +372,7 @@ namespace Machine.Fixture
             return false;
         }
 
+        /// <summary>Thử mở một khuôn (vd để robot gắp hàng / bỏ hàng). Bị khóa an toàn chặn, hoặc đang chờ thử lại sau lỗi, thì không mở và trả false.</summary>
         private async Task<bool> TryOpenAsync(FixtureUnit d, string why)
         {
             int no = d.FixtureNo;
@@ -454,10 +459,13 @@ namespace Machine.Fixture
             return result;
         }
 
+        /// <summary>Chạy một việc bất đồng bộ trên luồng giao diện (khuôn được quản lý ở luồng UI).</summary>
         private Task OnUiTaskAsync(Func<Task> f) => _onOwner(f);
 
+        /// <summary>Chạy một hàm trên luồng giao diện và lấy kết quả.</summary>
         private Task<T> OnUiAsync<T>(Func<T> f) => OnUiTaskAsync(() => Task.FromResult(f()));
 
+        /// <summary>Hủy: dừng vòng bắt tay.</summary>
         public void Dispose() => Stop();
     }
 }
