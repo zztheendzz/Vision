@@ -356,23 +356,13 @@ namespace Machine.Cycle
         /// Chờ ảnh tối đa ImageWaitMs (nhận quyền sở hữu ảnh). Ảnh về sớm hơn lúc thấy bit chụp quá EarlyFrameMs coi là ảnh cũ, bỏ.
         /// null = hết giờ, hoặc đang tắt.
         /// </summary>
+        /// <summary>Chờ tới khi camera có ảnh (hardware trigger). null = đang tắt tự động.</summary>
         private async Task<(string Camera, HImage Image)?> WaitFrameAsync(CancellationToken ct)
         {
-            long seenAt = Environment.TickCount64;
-            long deadline = seenAt + _settings.ImageWaitMs;
             while (_accepting)
             {
-                var p = TakePending();
-                if (p is { } frame)
-                {
-                    if (seenAt - frame.Tick <= EarlyFrameMs) return (frame.Camera, frame.Image);
-                    frame.Image.Dispose();
-                    _log($"[tự động] ⚠ Bỏ ảnh cũ từ camera {frame.Camera} (về trước bit chụp quá {EarlyFrameMs} ms).");
-                    continue;
-                }
-                long left = deadline - Environment.TickCount64;
-                if (left <= 0) return null;
-                await _frameSignal.WaitAsync(TimeSpan.FromMilliseconds(left), ct).ConfigureAwait(false);
+                if (TakePending() is { } p) return (p.Camera, p.Image);
+                await _frameSignal.WaitAsync(ct).ConfigureAwait(false);
             }
             return null;
         }
@@ -383,33 +373,9 @@ namespace Machine.Cycle
         // =====================================================================
         private async Task LoopAsync(CancellationToken ct)
         {
-            bool waitRelease = false;
             while (_accepting && !ct.IsCancellationRequested)
             {
-                bool capture;
-                try
-                {// đọc bit chụp từ plc 
-                    capture = await _plc.ReadBitAsync(_settings.CaptureBit, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-                catch (Exception ex)
-                {
-                    Fault($"Không đọc được bit chụp {_settings.CaptureBit} trên PLC {_settings.PlcName}: {ex.Message}");
-                    break;
-                }
-
-                if (!capture) waitRelease = false;
-
-                if (!capture||waitRelease)
-                {
-                    DropStrayFrame();//bỏ các frame ảnh còn trong bộ nhớ lúc chưa có tín hiệu chụp
-                    try { await Task.Delay(_settings.PollMs, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { break; }
-                    continue;
-                }
-
                 string? fatal = await RunOneAsync(ct).ConfigureAwait(false);// chụp và chạy 
-                waitRelease = true;
                 if (fatal != null)
                 {
                     Fault(fatal);
@@ -418,66 +384,66 @@ namespace Machine.Cycle
             }
         }
 
+
         /// <summary>
-        /// MỘT lượt (bit chụp đã = 1). Trả về lý do khi không đọc / ghi được PLC (phải tắt tự động), null nếu ổn.
+        /// MỘT lượt: chờ ảnh (hardware trigger) → đọc FOV (D600) → kiểm FOV → xử lý ảnh, ghi độ bù → bật Bit OK / NG của FOV.
+        /// Trả về lý do khi không đọc / ghi được PLC (phải tắt tự động), null nếu ổn.
         /// </summary>
         private async Task<string?> RunOneAsync(CancellationToken ct)
         {
-            SetState(CycleState.Processing);
-
-            //tạo bộ đếm xử lý thời gian chạy vision
-            var total = Stopwatch.StartNew();
-            var sw = new Stopwatch();
-            long msWait = 0, msFov = 0, msProcess = 0, msReport = 0;
+            var total = new Stopwatch();      // tổng thời gian một lượt, tính từ lúc có ảnh
+            var sw = new Stopwatch();         // thời gian từng bước
+            long msFov = 0, msProcess = 0, msReport = 0;
 
             int fov = -1;
             FovEntry? entry = null;
             HImage? image = null;
-            bool imageHandedOver = false;     // đã giao ảnh cho _process thì _process lo Dispose
+            bool imageHandedOver = false;     // đã giao ảnh cho _process thì _process lo giải phóng ảnh
 
             try
             {
-                // ---- 1. Chờ ảnh (trigger cứng sau bit chụp) ----
-                sw.Restart();
+                // ---- 1. Chờ ảnh: camera nhận hardware trigger thì có ảnh ----
                 var frame = await WaitFrameAsync(ct).ConfigureAwait(false);
-                msWait = sw.ElapsedMilliseconds;
-                image = frame?.Image;
+                if (frame == null) return null;                // đang tắt tự động
 
-                // ---- 2.  ----
-               // await _plc.WriteBitAsync(_settings.CaptureBit, false, ct).ConfigureAwait(false);
+                image = frame.Value.Image;
+                string camera = frame.Value.Camera;
 
-                if (frame is not { } f)
-                {
-                    if (_accepting)
-                        Notify($"Bit chụp {_settings.CaptureBit} = 1 nhưng quá {_settings.ImageWaitMs} ms không có ảnh. " +
-                               "Không ghi kết quả. Kiểm tra trigger / dây camera.");
-                    return null;
-                }
-                string camera = f.Camera;
+                SetState(CycleState.Processing);               // có ảnh rồi mới tính là đang xử lý
+                total.Start();
 
-                // ---- 3. Đọc FOV (PLC đã ghi trước khi bật bit chụp) và kiểm tra ----
+                // ---- 2. Đọc FOV (PLC phải ghi D600 TRƯỚC khi bắn trigger) và kiểm tra ----
                 sw.Restart();
                 fov = await _plc.ReadWordAsync(_settings.FovRegister, ct).ConfigureAwait(false);
                 string? fovError = CheckFov(fov, camera, out entry);
                 msFov = sw.ElapsedMilliseconds;
+
                 if (fovError != null)
                 {
-
-                    Notify(fovError + " Không ghi kết quả."); await _plc.WriteBitAsync(entry!.NgBit,true, ct).ConfigureAwait(false); _log($"[tự động] Đã báo NG ({entry.NgBit}) cho PLC.");// lam them
+                    // FOV có trong bảng và có Bit NG thì báo NG; FOV lạ thì không có bit nào để báo
+                    if (entry != null && !string.IsNullOrWhiteSpace(entry.NgBit))
+                    {
+                        await _plc.WriteBitAsync(entry.NgBit, true, ct).ConfigureAwait(false);
+                        Notify(fovError + $" Đã báo NG ({entry.NgBit}).");
+                    }
+                    else
+                    {
+                        Notify(fovError + " Không có Bit NG để báo, không ghi kết quả.");
+                    }
                     return null;
                 }
 
-                // ---- 4. Xử lý ảnh, ghi độ bù. Lỗi → NG ----
+                // ---- 3. Xử lý ảnh, ghi độ bù. Lỗi → NG ----
                 sw.Restart();
                 var result = new FrameResult(RunVerdict.Error, QrState.None);
                 imageHandedOver = true;
                 try
                 {
-                    result = await _process(fov, camera, f.Image, ct).ConfigureAwait(false);
+                    result = await _process(fov, camera, image, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    throw;                                   // bị hủy khi tắt: xử lý ở catch ngoài
+                    throw;                                     // bị hủy khi tắt: xử lý ở catch ngoài
                 }
                 catch (Exception ex)
                 {
@@ -485,15 +451,17 @@ namespace Machine.Cycle
                 }
                 msProcess = sw.ElapsedMilliseconds;
 
-                // ---- 5. Bit OK hoặc NG của FOV = tín hiệu xong ----
+                // ---- 4. Bật Bit OK hoặc NG của FOV = tín hiệu xong cho PLC (PLC tự hạ) ----
                 sw.Restart();
                 bool ok = result.Verdict == RunVerdict.Ok;
-                await _plc.WriteBitAsync(ok ? entry!.OkBit : entry!.NgBit, true, ct).ConfigureAwait(false);
+                string bit = ok ? entry!.OkBit : entry!.NgBit;
+                await _plc.WriteBitAsync(bit, true, ct).ConfigureAwait(false);
                 msReport = sw.ElapsedMilliseconds;
 
+                // ---- 5. Ghi log thời gian ----
                 long ms = total.ElapsedMilliseconds;
-                string verdict = ok ? $"OK ({entry.OkBit})" : $"NG ({entry.NgBit})" + (result.Verdict == RunVerdict.Error ? " – do lỗi" : "");
-                _log($"[tự động] FOV {fov}, {camera}: chờ ảnh {msWait} ms · đọc FOV {msFov} ms · xử lý {msProcess} ms · " +
+                string verdict = ok ? $"OK ({bit})" : $"NG ({bit})" + (result.Verdict == RunVerdict.Error ? " – do lỗi" : "");
+                _log($"[tự động] FOV {fov}, {camera}: đọc FOV {msFov} ms · xử lý {msProcess} ms · " +
                      $"báo PLC {msReport} ms · tổng {ms} ms → {verdict}");
                 if (ms > SlowWarnMs)
                     _log($"[tự động] ⚠ Lượt chậm: {ms} ms (ngưỡng {SlowWarnMs} ms).");
@@ -501,14 +469,17 @@ namespace Machine.Cycle
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // Bị hủy vì tắt tự động mà lượt kẹt quá lâu: FOV đã biết thì cố báo NG để PLC không chờ mãi
-                _log($"[tự động] Lượt FOV {fov} bị hủy khi tắt tự động.");
-                if (entry != null) await TryReportNgAsync(entry).ConfigureAwait(false);
+                // Tắt tự động. Nếu đang dở một lượt (đã biết FOV) thì cố báo NG để PLC không chờ mãi
+                if (entry != null)
+                {
+                    _log($"[tự động] Lượt FOV {fov} bị hủy khi tắt tự động.");
+                    await TryReportNgAsync(entry).ConfigureAwait(false);
+                }
                 return null;
             }
             catch (Exception ex)
             {
-                // Lỗi đọc / ghi PLC giữa chừng: FOV đã biết thì thử báo NG một lần; vẫn phải tắt tự động
+                // Lỗi đọc / ghi PLC giữa chừng: đã biết FOV thì thử báo NG một lần; vẫn phải tắt tự động
                 _log($"[tự động] LỖI giao tiếp PLC trong lượt FOV {fov}: {ex.Message}");
                 if (entry != null) await TryReportNgAsync(entry).ConfigureAwait(false);
                 return $"Lỗi đọc / ghi PLC {_settings.PlcName}: {ex.Message}";

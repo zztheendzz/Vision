@@ -63,7 +63,7 @@ namespace Vision.Runtime
 
                 // Node chạy tốt nhưng không có kết quả (không thấy vật...): nhớ node đầu tiên
                 // (ReadCode không đọc được mã không làm NG cả lượt: kết quả đọc mã báo riêng bằng bit QR, xem EvaluateQr)
-                if (status == ResultStatus.NoResult && node.ToolName != "ReadCode" && noResultMessage == null)
+                if (status == ResultStatus.NoResult && noResultMessage == null)
                     noResultMessage = $"{node.ToolName}: {nodeRun.Message}";
             }
 
