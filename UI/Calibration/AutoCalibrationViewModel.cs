@@ -12,10 +12,12 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Input;
+using HalconDotNet;
 using UI.Common;
 using Vision.Calibration;
 using Vision.Core;
 using Vision.Geometry;
+using Vision.Helpers;
 using Machine.Calibration;
 using Machine.Cycle;
 using Machine.Records;
@@ -44,6 +46,7 @@ namespace UI.Calibration
         private readonly IProgress<string> _progress;
         private readonly IProgress<CaptureSample> _captureProgress;
         private readonly Action<CaptureSample> _onSample;
+        private readonly IProgress<MeasureSnapshot> _shotProgress;
         private readonly StringBuilder _log = new();
         private CancellationTokenSource? _cts;
 
@@ -72,7 +75,80 @@ namespace UI.Calibration
         }
 
         /// <summary>Đo theo FOV đang chọn ở ô FOV: đúng camera, đúng mẫu theo bảng FOV.</summary>
-        private Task<Pose2D?> MeasureAtFov(CancellationToken ct) => _run.MeasurePoseAsync(Fov, ct);
+        private Task<Pose2D?> MeasureAtFov(CancellationToken ct) => _run.MeasurePoseAsync(Fov, ct, _shotProgress.Report);
+
+        // ---------- Ảnh lần chụp gần nhất ----------
+        /// <summary>Ảnh vừa chụp + viền model tìm được + dấu tâm / hướng vật. Cập nhật sau MỖI lần đo (cả khi lấy trung bình).</summary>
+        [ObservableProperty] private ImageDisplay _shotDisplay = ImageDisplay.Empty;
+
+        private MeasureSnapshot? _shot;                    // sở hữu ảnh + hình đang hiển thị
+        private List<HObject> _shotMarks = new();          // dấu + và mũi tên tự tạo cho ảnh đang hiển thị
+
+        /// <summary>
+        /// Hiện một lần đo (chạy trên UI thread nhờ Progress). Đặt hình mới RỒI mới giải phóng hình cũ:
+        /// khung xem không được giữ đối tượng đã bị Dispose.
+        /// </summary>
+        private void ShowShot(MeasureSnapshot snapshot)
+        {
+            var oldShot = _shot;
+            var oldMarks = _shotMarks;
+            _shot = snapshot;
+            _shotMarks = new List<HObject>();
+
+            ShotDisplay = BuildShotDisplay(snapshot, _shotMarks);
+
+            foreach (var mark in oldMarks) mark.Dispose();
+            oldShot?.Dispose();
+        }
+
+        private static ImageDisplay BuildShotDisplay(MeasureSnapshot shot, List<HObject> marks)
+        {
+            string caption = $"FOV {shot.Fov}" +
+                             (string.IsNullOrEmpty(shot.Camera) ? "" : $" – {shot.Camera}") +
+                             (string.IsNullOrEmpty(shot.NodeLabel) ? "" : $" – {shot.NodeLabel}") +
+                             $": {shot.Message}";
+            if (shot.Image == null)
+                return new ImageDisplay(null, Array.Empty<HObject>(), caption);
+
+            var overlays = new List<HObject>();
+            var colors = new List<string>();
+            var texts = new List<OverlayText>();
+
+            // Hình của Find Shape: hình đầu là viền model tìm được (xanh lá), còn lại là vùng tìm (đỏ)
+            for (int i = 0; i < shot.Overlays.Count; i++)
+            {
+                overlays.Add(shot.Overlays[i]);
+                colors.Add(i == 0 ? "green" : "red");
+            }
+
+            bool found = shot.Pose is { IsFinite: true };
+            if (found)
+            {
+                var pose = shot.Pose!.Value;
+                try
+                {
+                    shot.Image.GetImageSize(out int width, out int _);
+                    double arrowLen = Math.Max(40, width * 0.06);      // giống tab Debug: 6% bề ngang ảnh
+                    var (cross, arrow) = HalconHelper.GenPoseMarks(pose.Row, pose.Column, pose.AngleDeg, arrowLen);
+                    marks.Add(cross);
+                    marks.Add(arrow);
+                    overlays.Add(cross); colors.Add("magenta");
+                    overlays.Add(arrow); colors.Add("magenta");
+                    texts.Add(new OverlayText($"hàng {pose.Row:F1}, cột {pose.Column:F1}, góc {pose.AngleDeg:F2}°",
+                                              pose.Row + arrowLen * 0.6, pose.Column + arrowLen * 0.6, "magenta"));
+                }
+                catch (HalconException)
+                {
+                    // Không dựng được dấu (hiếm): vẫn hiện ảnh và viền model
+                }
+            }
+
+            texts.Insert(0, new OverlayText(found ? "OK" : "KHÔNG THẤY VẬT", 10, 10, found ? "green" : "red", Size: 28, InWindow: true));
+            if (!found && shot.Message != "không thấy vật")
+                texts.Insert(1, new OverlayText(shot.Message, 60, 10, "red", Size: 12, InWindow: true));
+
+            return new ImageDisplay(shot.Image, overlays, caption, colors, texts);
+        }
         /// <summary>Bảng các lần chụp: tọa độ robot và tọa độ ảnh tương ứng. Xóa khi bắt đầu lượt mới.</summary>
         public System.Collections.ObjectModel.ObservableCollection<CaptureRow> Captures { get; } = new();
 
@@ -265,6 +341,7 @@ namespace UI.Calibration
             _progress = new Progress<string>(AppendLog);       // tạo trên UI thread: báo tiến độ tự về UI thread
             _captureProgress = new Progress<CaptureSample>(AddCapture);
             _onSample = _captureProgress.Report;
+            _shotProgress = new Progress<MeasureSnapshot>(ShowShot);   // tạo trên UI thread: ảnh đo tự về UI thread
             LoadReference();
             LoadCapture();
         }

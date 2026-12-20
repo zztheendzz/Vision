@@ -204,9 +204,14 @@
                     <RowDefinition Height="250" MinHeight="80" />
                 </Grid.RowDefinitions>
 
+                <!-- Màn chính: bấm tab để chuyển giữa đồ thị (kéo thả tool) và màn Debug (kết quả lượt chạy vẽ lên ảnh) -->
                 <TabControl Grid.Row="0">
                     <TabItem Header="Graph1.vgraph">
                         <viewsGraph:GraphEditorView />
+                    </TabItem>
+                    <TabItem Header="Debug"
+                             ToolTip="Ảnh của lượt vừa chạy (tự động hoặc chạy tay) + viền / vùng của mọi node, tâm và hướng vật, nhãn OK / NG">
+                        <viewsRun:ImageViewerPanel Title="Debug" Display="{Binding Run.DebugDisplay}" />
                     </TabItem>
                 </TabControl>
 

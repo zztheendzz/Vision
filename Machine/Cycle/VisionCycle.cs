@@ -445,7 +445,7 @@ namespace Machine.Cycle
                 {
                     throw;                                     // bị hủy khi tắt: xử lý ở catch ngoài
                 }
-                catch (Exception ex)
+                catch (Exception ex)            
                 {
                     _log($"[tự động] LỖI xử lý ảnh FOV {fov}: {ex.Message}");
                 }

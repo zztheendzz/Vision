@@ -271,14 +271,7 @@ namespace UI.Run
                 SizeText.Text = $"Kích thước: {width} x {height}";
 
                 window.DispObj(display.Image);
-
-                window.SetDraw("margin");                        // vùng chỉ vẽ viền để thấy ảnh bên dưới
-                window.SetLineWidth(2);
-                for (int i = 0; i < display.Overlays.Count; i++)
-                {
-                    window.SetColor(OverlayColors[i % OverlayColors.Length]);
-                    window.DispObj(display.Overlays[i]);
-                }
+                DrawOverlays(window, display);
 
                 DrawSavedEraseAreas(window);
                 DrawAreas(window, OverlayAreas);
@@ -295,6 +288,39 @@ namespace UI.Run
             }
         }
 
+        /// <summary>
+        /// Vẽ các đối tượng chồng lên ảnh (vùng chỉ vẽ viền) theo màu riêng nếu có, rồi vẽ các dòng chữ (nhãn OK / NG, tọa độ...).
+        /// </summary>
+        private static void DrawOverlays(HWindow window, ImageDisplay display)
+        {
+            window.SetDraw("margin");                            // vùng chỉ vẽ viền để thấy ảnh bên dưới
+            window.SetLineWidth(2);
+            for (int i = 0; i < display.Overlays.Count; i++)
+            {
+                string color = display.Colors != null && i < display.Colors.Count
+                    ? display.Colors[i]
+                    : OverlayColors[i % OverlayColors.Length];
+                window.SetColor(color);
+                window.DispObj(display.Overlays[i]);
+            }
+
+            if (display.Texts == null || display.Texts.Count == 0) return;
+            foreach (var t in display.Texts)
+            {
+                SetFontSafe(window, t.Size, bold: t.Size >= 16);
+                window.DispText(t.Text, t.InWindow ? "window" : "image", t.Row, t.Column, t.Color,
+                                new HTuple("box"), new HTuple(t.InWindow ? "true" : "false"));
+            }
+            SetFontSafe(window, 12, bold: false);                // trả cỡ chữ mặc định cho các chữ khác
+        }
+
+        /// <summary>Đặt cỡ chữ của cửa sổ Halcon; máy không có font này thì giữ nguyên font cũ.</summary>
+        private static void SetFontSafe(HWindow window, int size, bool bold)
+        {
+            try { window.SetFont($"default-{(bold ? "Bold" : "Normal")}-{size}"); }
+            catch (HalconException) { }
+        }
+
         // ================= XÓA VIỀN KHI HỌC MẪU =================
 
         /// <summary>Vẽ các vùng xóa đã lưu (màu đỏ) để thấy chỗ nào không lấy viền.</summary>
@@ -305,8 +331,8 @@ namespace UI.Run
         }
 
         /// <summary>
-        /// Khung cọ tẩy (Xem mẫu): vùng đã tẩy hiện như Paint — vẽ lại ảnh gốc lên chỗ đó (viền cũ biến mất), chỉ viền mảnh
-        /// màu xám để biết chỗ đã tẩy. Xem mẫu lại xong thì viền mẫu mới vốn đã không có ở đó.
+        /// Khung cọ tẩy (Xem mẫu): vùng đã tẩy hiện như Paint — vẽ lại ảnh gốc lên chỗ đó, không vẽ viền gì quanh vùng tẩy:
+        /// tẩy xong là chỗ đó sạch. Xem mẫu lại xong thì viền mẫu mới vốn đã không có ở đó.
         /// </summary>
         private void DrawErased(HWindow window, string? text)
         {
@@ -327,10 +353,6 @@ namespace UI.Run
                 using (var patch = Display.Image.ReduceDomain(union))
                 {
                     window.DispObj(patch);
-                    window.SetDraw("margin");
-                    window.SetLineWidth(1);
-                    window.SetColor("dim gray");
-                    window.DispObj(union);
                 }
             }
             catch (HalconException) { }
@@ -391,13 +413,7 @@ namespace UI.Run
                 var window = _window.HalconWindow;
                 window.ClearWindow();
                 window.DispObj(Display.Image);
-                window.SetDraw("margin");
-                window.SetLineWidth(2);
-                for (int i = 0; i < Display.Overlays.Count; i++)
-                {
-                    window.SetColor(OverlayColors[i % OverlayColors.Length]);
-                    window.DispObj(Display.Overlays[i]);
-                }
+                DrawOverlays(window, Display);
                 DrawSavedEraseAreas(window);
                 DrawAreas(window, OverlayAreas);
                 DrawStrokePreview(window);

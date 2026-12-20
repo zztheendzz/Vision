@@ -20,7 +20,8 @@ namespace Vision.Tools.Source
 
         public override IReadOnlyList<ParamDef> Parameters { get; } = new[]
         {
-            new ParamDef("Path", typeof(string), "", Description: "Đường dẫn file ảnh")
+            new ParamDef("Path", typeof(string), "", Description: "Đường dẫn file ảnh (bấm ... để chọn)",
+                         ChoicesKey: ParamChoices.ImageFiles)
         };
 
         /// <summary>Đọc ảnh từ file (dùng khi chạy thử không có camera).</summary>

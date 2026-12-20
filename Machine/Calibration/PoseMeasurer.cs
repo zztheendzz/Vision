@@ -22,6 +22,10 @@ namespace Machine.Calibration
         /// </summary>
         /// <param name="grab">Chụp ảnh mới: (camera chỉ định theo FOV, null = mọi camera) → tên camera → ảnh. Hàm này Dispose các ảnh.</param>
         /// <param name="log">Log cảnh báo của bước đo.</param>
+        /// <param name="onMeasured">
+        /// Nhận ảnh + hình model tìm được để hiển thị (cả khi không thấy vật hoặc Find Shape lỗi). Bên nhận SỞ HỮU snapshot
+        /// và phải Dispose. Null = không cần hiển thị (không tạo hình, giải phóng hết như cũ).
+        /// </param>
         public static async Task<Pose2D?> MeasureAsync(
             VisionGraph graph,
             int fov,
@@ -30,12 +34,13 @@ namespace Machine.Calibration
             Func<string?, CancellationToken, Task<Dictionary<string, HImage>>> grab,
             IVisionLogger logger,
             Action<string> log,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<MeasureSnapshot>? onMeasured = null)
         {
             if (!graph.Nodes.Any(n => n.ToolName == "FindShape"))
                 throw new InvalidOperationException("Đồ thị không có node Find Shape để đo vị trí vật.");
 
-            var plan = GraphRunner.Plan(graph, RunMode.DryRun, fov, table, firstCamera, needDisplay: false);
+            var plan = GraphRunner.Plan(graph, RunMode.DryRun, fov, table, firstCamera, needDisplay: onMeasured != null);
             if (plan.Error != null)
                 throw new InvalidOperationException(plan.Error + ". Mở Công cụ > Bảng FOV để khai báo.");
             var options = plan.Options!;
@@ -49,24 +54,66 @@ namespace Machine.Calibration
 
                 run = await GraphRunner.ExecuteAsync(graph, options, sources, logger, null, ct).ConfigureAwait(false);
 
-                var node = PickMeasureNode(graph, run, options, fov, log);
+                VisionNode node;
+                try { node = PickMeasureNode(graph, run, options, fov, log); }
+                catch (InvalidOperationException ex) { Publish(null, null, ex.Message); throw; }
 
                 if (!run.Nodes.TryGetValue(node.Id, out var nodeRun) || nodeRun.Result == null)
-                    throw new InvalidOperationException($"Node Find Shape '{NodeLabel(node)}' không chạy (FOV {fov}).");
+                {
+                    string error = $"Node Find Shape '{NodeLabel(node)}' không chạy (FOV {fov}).";
+                    Publish(node, null, error);
+                    throw new InvalidOperationException(error);
+                }
 
                 var status = nodeRun.Result.Status;
                 if (status is ResultStatus.ConfigError or ResultStatus.SystemError)
-                    throw new InvalidOperationException($"Find Shape '{NodeLabel(node)}' bị lỗi: {nodeRun.Message}");
-                if (status != ResultStatus.Ok)
-                    return null;
+                {
+                    string error = $"Find Shape '{NodeLabel(node)}' bị lỗi: {nodeRun.Message}";
+                    Publish(node, nodeRun, error);
+                    throw new InvalidOperationException(error);
+                }
 
-                return nodeRun.Result.TryGet<Pose2D>("Pose", out var pose) ? pose : null;
+                Pose2D? found = status == ResultStatus.Ok && nodeRun.Result.TryGet<Pose2D>("Pose", out var pose) ? pose : null;
+                Publish(node, nodeRun, found != null ? "OK" : "không thấy vật", found);
+                return found;
             }
             finally
             {
-                run?.Dispose();
+                run?.Dispose();      // đã giao cho snapshot thì run = null, không Dispose ở đây
                 if (sources != null)
                     foreach (var image in sources.Values) image.Dispose();
+            }
+
+            // Giao ảnh (bản sao) + hình của node Find Shape cho bên hiển thị, kèm quyền sở hữu lượt chạy.
+            // Lỗi khi dựng snapshot không được làm hỏng phép đo: bỏ qua phần hiển thị.
+            void Publish(VisionNode? node, NodeRun? nodeRun, string message, Pose2D? found = null)
+            {
+                if (onMeasured == null || sources == null || run == null) return;
+
+                MeasureSnapshot? snapshot = null;
+                try
+                {
+                    string? camera = options.ActiveCamera != null && sources.ContainsKey(options.ActiveCamera)
+                        ? options.ActiveCamera
+                        : sources.Keys.FirstOrDefault();
+                    HImage? image = camera != null ? sources[camera].CopyImage() : null;
+
+                    var overlays = nodeRun?.Result?.DisplayObjects
+                                       .Where(o => o != null && o is not HImage && o.IsInitialized())
+                                       .ToList()
+                                   ?? new List<HObject>();
+
+                    snapshot = new MeasureSnapshot(fov, camera, image, run, overlays, found,
+                                                   node != null ? NodeLabel(node) : "", message);
+                    run = null;      // snapshot sở hữu lượt chạy từ đây
+                }
+                catch (HalconException)
+                {
+                    snapshot?.Dispose();
+                    return;
+                }
+
+                onMeasured(snapshot);
             }
         }
 

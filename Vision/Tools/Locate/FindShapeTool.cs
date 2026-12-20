@@ -23,6 +23,19 @@ namespace Vision.Tools.Locate
         IgnoreLocalPolarity
     }
 
+    /// <summary>Độ chính xác dưới pixel khi tìm (tham số subpixel của find_shape_model). Chính xác hơn thì chậm hơn một chút.</summary>
+    public enum ShapeSubPixel
+    {
+        /// <summary>Nội suy: nhanh nhất, kém chính xác nhất.</summary>
+        Interpolation,
+        /// <summary>Bình phương tối thiểu (mặc định cũ).</summary>
+        LeastSquares,
+        /// <summary>Bình phương tối thiểu, chính xác cao: vị trí và GÓC ổn định hơn. Nên dùng khi cần bù robot.</summary>
+        LeastSquaresHigh,
+        /// <summary>Chính xác nhất, chậm nhất.</summary>
+        LeastSquaresVeryHigh
+    }
+
     /// <summary>
     /// Tìm vật theo mẫu hình dạng (Halcon shape-based matching) và trả tư thế so với ảnh mẫu.
     ///
@@ -87,6 +100,8 @@ namespace Vision.Tools.Locate
                 new ParamDef("MinContrast", typeof(double), 0.0, Min: 0, Max: 255, Description: "Tương phản tối thiểu để một điểm ảnh được coi là viền khi tìm (0 = tự động). Đặt cao hơn nhiễu của ảnh. Đổi tham số này phải Học mẫu lại"),
                 new ParamDef("NumLevels",   typeof(int), 0, Min: 0, Max: 10, Description: "Số tầng kim tự tháp (0 = tự động). Vật nhỏ thì giảm; tìm chậm thì tăng"),
                 new ParamDef("Metric",      typeof(ShapeMetric), ShapeMetric.UsePolarity, Description: "Cách so cực tính sáng/tối: UsePolarity = vật phải cùng sáng/tối như mẫu, Ignore... = bỏ qua đảo cực tính"),
+                new ParamDef("SubPixel",    typeof(ShapeSubPixel), ShapeSubPixel.LeastSquares,
+                             Description: "Độ chính xác dưới pixel khi tìm. LeastSquaresHigh: vị trí và góc ổn định hơn (nên dùng khi bù robot), chậm hơn chút. VeryHigh: chính xác nhất, chậm nhất. Không cần học mẫu lại"),
                 new ParamDef("OriginRow",    typeof(double), -1.0, Min: -1, Description: "Hàng (pixel, trên ảnh học) của điểm gốc mẫu = tâm thật của vật. -1 = để mặc định (trọng tâm vùng học = ROI trừ vùng xóa). Đặt cùng OriginColumn"),
                 new ParamDef("OriginColumn", typeof(double), -1.0, Min: -1, Description: "Cột (pixel, trên ảnh học) của điểm gốc mẫu. -1 = trọng tâm vùng học. Pose trả về chính là vị trí điểm gốc này"),
                 new ParamDef("PreviewOnly", typeof(bool), false, Description: "Chỉ xem trước mẫu khi Học mẫu: tạo mẫu và vẽ viền nhưng KHÔNG ghi file. Nút 'Xem mẫu' tự bật tham số này")
@@ -202,7 +217,7 @@ namespace Vision.Tools.Locate
             try
             {
                 // Tìm lại mẫu trên chính ảnh mẫu: lấy tư thế tham chiếu (tâm mẫu, góc ~0)
-                var found = FindOne(model, image, startRad, extentRad, 0.5, greediness, out score);
+                var found = FindOne(model, image, startRad, extentRad, 0.5, greediness, out score, SubPixelMode(input));
                 if (found == null)
                 {
                     model.Dispose();
@@ -224,7 +239,7 @@ namespace Vision.Tools.Locate
                         .Add("Reference", reference)
                         .Add("Score", score);
                     preview.Values["Contours"] = contours.ToString();
-                    if (context.NeedDisplay) AddTeachDisplay(preview, model, reference, roi, region);
+                    if (context.NeedDisplay) AddTeachDisplay(preview, model, reference, input, region);
                     model.Dispose();
                     return preview;
                 }
@@ -249,18 +264,19 @@ namespace Vision.Tools.Locate
                 .Add("Reference", reference)
                 .Add("Score", score);
             result.Values["Reference"] = reference.ToString();
-            if (context.NeedDisplay) AddTeachDisplay(result, model, reference, roi, region);
+            if (context.NeedDisplay) AddTeachDisplay(result, model, reference, input, region);
             return result;
         }
 
         /// <summary>
-        /// Hiển thị khi xem mẫu / học mẫu: viền mẫu (xanh lá, PHẢI đứng đầu: cọ tẩy "cả đường viền" lấy phần tử đầu), vùng học = ROI trừ vùng xóa (vàng),
+        /// Hiển thị khi xem mẫu / học mẫu: viền mẫu (xanh lá, PHẢI đứng đầu: cọ tẩy "cả đường viền" lấy phần tử đầu), khung ROI (vàng),
         /// và Region nối vào nếu có (đỏ, là vùng sẽ tìm sau này; học mẫu không dùng vùng này).
+        /// Khung vàng là ROI NGUYÊN, không trừ vùng xóa: chỗ đã xóa không còn hiện gì (không có viền vàng quanh vùng xóa).
         /// </summary>
-        private static void AddTeachDisplay(VisionToolResult result, HShapeModel model, Pose2D reference, HRegion trainRegion, HRegion? searchRegion)
+        private static void AddTeachDisplay(VisionToolResult result, HShapeModel model, Pose2D reference, VisionToolInput input, HRegion? searchRegion)
         {
             result.AddDisplay(ContourAt(model, reference));
-            // Vị trí cố định để màu không đổi: [1] = Region nối vào (đỏ; rỗng nếu không nối), [2] = vùng học (vàng)
+            // Vị trí cố định để màu không đổi: [1] = Region nối vào (đỏ; rỗng nếu không nối), [2] = khung ROI (vàng)
             if (searchRegion != null && searchRegion.IsInitialized())
                 result.AddDisplay(searchRegion.CopyObj(1, -1));
             else
@@ -269,7 +285,7 @@ namespace Vision.Tools.Locate
                 empty.GenEmptyRegion();
                 result.AddDisplay(empty);
             }
-            result.AddDisplay(trainRegion.CopyObj(1, -1));
+            result.AddDisplay(RoiRegionFactory.Create(input));
         }
 
         // ================= TÌM =================
@@ -297,7 +313,7 @@ namespace Vision.Tools.Locate
                     searchImage = limited;
                 }
 
-                var pose = FindOne(loaded!.Model, searchImage, startRad, extentRad, minScore, greediness, out double score);
+                var pose = FindOne(loaded!.Model, searchImage, startRad, extentRad, minScore, greediness, out double score, SubPixelMode(input));
                 if (pose == null)
                     return VisionToolResult.NoResult(DescribeMiss(loaded!.Model, searchImage, startRad, extentRad, greediness, minScore));
                 return BuildFound(loaded!, pose.Value, score, context, region);
@@ -329,6 +345,19 @@ namespace Vision.Tools.Locate
             return result;
         }
 
+        /// <summary>Đổi tham số SubPixel sang chuỗi của Halcon. Recipe cũ chưa có tham số này thì dùng mặc định (least_squares).</summary>
+        private static string SubPixelMode(VisionToolInput input)
+        {
+            if (!input.Has("SubPixel")) return "least_squares";
+            return input.Get<ShapeSubPixel>("SubPixel") switch
+            {
+                ShapeSubPixel.Interpolation => "interpolation",
+                ShapeSubPixel.LeastSquaresHigh => "least_squares_high",
+                ShapeSubPixel.LeastSquaresVeryHigh => "least_squares_very_high",
+                _ => "least_squares"
+            };
+        }
+
         /// <summary>
         /// Giải thích vì sao không thấy vật: thử lại với ngưỡng rất thấp để biết điểm cao nhất là bao nhiêu.
         /// Điểm gần ngưỡng thì chỉ cần hạ MinScore; không tìm được gì thì ảnh/ROI khác mẫu hoặc góc nằm ngoài khoảng tìm.
@@ -352,11 +381,12 @@ namespace Vision.Tools.Locate
         }
 
         /// <summary>Tìm một kết quả tốt nhất. null nếu không có kết quả nào đạt điểm tối thiểu.</summary>
+        /// <param name="subPixel">Giá trị subpixel của Halcon (xem SubPixelMode); chẩn đoán thì để mặc định.</param>
         private static Pose2D? FindOne(
             HShapeModel model, HImage image, double startRad, double extentRad,
-            double minScore, double greediness, out double score)
+            double minScore, double greediness, out double score, string subPixel = "least_squares")
         {
-            model.FindShapeModel(image, startRad, extentRad, minScore, 1, 0.5, "least_squares", 0, greediness,
+            model.FindShapeModel(image, startRad, extentRad, minScore, 1, 0.5, subPixel, 0, greediness,
                 out HTuple rows, out HTuple cols, out HTuple angles, out HTuple scores);
 
             if (rows.Length == 0)

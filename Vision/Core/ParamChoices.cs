@@ -18,6 +18,9 @@ namespace Vision.Core
         /// <summary>File hiệu chuẩn (Pixel→Robot, Pick, Place): ô chọn file (.json trong thư mục recipe + nút ...).</summary>
         public const string CalibrationFiles = "CalibrationFiles";
 
+        /// <summary>File ảnh (Load Image): ô chọn file (ảnh cùng thư mục với file đang chọn + nút ...), lưu đường dẫn đầy đủ.</summary>
+        public const string ImageFiles = "ImageFiles";
+
         private static readonly Dictionary<string, Func<IReadOnlyList<string>>> Providers = new();
 
         /// <summary>Đăng ký nguồn danh sách lựa chọn cho một tham số (vd danh sách tên camera).</summary>

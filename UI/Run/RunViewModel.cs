@@ -16,6 +16,7 @@ using Vision.Core;
 using Vision.Execution;
 using Vision.Geometry;
 using Vision.Graph;
+using Vision.Helpers;
 using Vision.Runtime;
 using Vision.Services;
 using Machine.Calibration;
@@ -69,6 +70,11 @@ namespace UI.Run
 
         [ObservableProperty] private ImageDisplay _original = ImageDisplay.Empty;
         [ObservableProperty] private ImageDisplay _processed = ImageDisplay.Empty;
+
+        /// <summary>Tab Debug: ảnh của lượt vừa chạy + vẽ chồng kết quả MỌI node + nhãn OK / NG + tâm và hướng vật.</summary>
+        [ObservableProperty] private ImageDisplay _debugDisplay = ImageDisplay.Empty;
+        private readonly List<HObject> _debugOwned = new();        // dấu tâm / mũi tên do tab Debug tự tạo: tự giải phóng
+        private GraphRunResult? _debugFor;                         // lượt chạy đang vẽ ở tab Debug (đổi node chọn thì không vẽ lại)
         [ObservableProperty] private string _statusText = "Sẵn sàng";
 
         /// <summary>
@@ -373,6 +379,14 @@ namespace UI.Run
             var options = plan.Options!;
             foreach (var w in plan.Warnings) AppendLog(w);
 
+            // Chạy tay mà không có camera nào kết nối: không chụp, vẫn chạy để debug nhánh ảnh file (LoadImage).
+            // Node Camera Image tự báo "không có ảnh camera". Chạy tự động và calib không đi qua đây nên vẫn bắt buộc camera.
+            if (imageSource != null && !reuseImages && _devices.ConnectedCameras().Count == 0)
+            {
+                imageSource = null;
+                AppendLog("[cảnh báo] Không có camera kết nối: không chụp, chỉ chạy các nhánh ảnh file (LoadImage). Node Camera Image sẽ báo không có ảnh.");
+            }
+
             // Chạy tay: chỉ chụp camera mà bảng FOV gán cho FOV này
             if (plan.OnlyCamera != null && imageSource != null && !reuseImages)
             {
@@ -483,7 +497,8 @@ namespace UI.Run
         /// nhánh không có Find Shape, hoặc Find Shape lỗi cấu hình/hệ thống.
         /// Không chạm vào bảng kết quả hay ảnh đang hiển thị.
         /// </summary>
-        public async Task<Pose2D?> MeasurePoseAsync(int fov, CancellationToken ct)
+        /// <param name="onMeasured">Nhận ảnh chụp + hình model tìm được của mỗi lần đo (để hiển thị); bên nhận sở hữu và phải Dispose. Null = không cần.</param>
+        public async Task<Pose2D?> MeasurePoseAsync(int fov, CancellationToken ct, Action<MeasureSnapshot>? onMeasured = null)
         {
             if (IsRunning || IsAuto)
                 throw new InvalidOperationException("Đồ thị đang chạy, chưa đo được lúc này.");
@@ -496,7 +511,7 @@ namespace UI.Run
                 return await PoseMeasurer.MeasureAsync(
                     _editor.Model, fov, FovTable, _devices.CameraNames.FirstOrDefault(),
                     (onlyCamera, c) => GrabCamerasAsync(c, onlyCamera),
-                    new UiLogger(PostLog), PostLog, ct);
+                    new UiLogger(PostLog), PostLog, ct, onMeasured);
             }
             finally
             {
@@ -599,7 +614,13 @@ namespace UI.Run
                 StatusText = "Đang tắt tự động (chờ lượt đang chạy xong)...";
                 await _autoCtl.StopAsync();         // chờ lượt đang chạy (luồng nền) xong; gọi hai lần cũng không sao
             }
-            _autoProc?.Close();
+            var proc = _autoProc;
+            if (proc != null)
+            {
+                proc.Close();                       // ảnh đến muộn (nếu có) trả Error, không chạy đồ thị
+                StatusText = "Đang tắt tự động (chờ lưu ảnh lượt cuối)...";
+                await proc.FlushAsync();            // lượt cuối lưu xong và đã giao kết quả rồi mới coi là tắt xong
+            }
             _autoProc = null;
 
             IsAuto = false;
@@ -663,6 +684,7 @@ namespace UI.Run
             {
                 Original = ImageDisplay.Empty;
                 Processed = ImageDisplay.Empty;
+                ClearDebug();
                 return;
             }
 
@@ -686,6 +708,8 @@ namespace UI.Run
             Original = original == null
                 ? ImageDisplay.Empty
                 : new ImageDisplay(original, Array.Empty<HObject>(), originalCaption);
+
+            BuildDebug(run, original);
 
             // Ảnh xử lý: node đang chọn; chưa chọn thì lấy node thành công cuối cùng
             var selected = _editor.SelectedNode?.Model
@@ -721,8 +745,153 @@ namespace UI.Run
         {
             Original = ImageDisplay.Empty;
             Processed = ImageDisplay.Empty;
+            ClearDebug();
             _lastRun?.Dispose();
             _lastRun = null;
+        }
+
+        // ================= TAB DEBUG =================
+
+        // Màu lần lượt cho từng node chạy tốt (node lỗi luôn vẽ đỏ, tâm / hướng vật luôn tím)
+        private static readonly string[] DebugColors = { "green", "cyan", "yellow", "orange", "blue", "spring green" };
+
+        /// <summary>
+        /// Dựng hình cho tab Debug từ lượt chạy: ảnh nền = ảnh gốc của lượt; vẽ chồng viền / vùng của MỌI node đã chạy
+        /// (bỏ node ngoài nhánh), dấu + ở tâm và mũi tên hướng của mỗi vật tìm được (cổng Pose), nhãn OK / NG to ở góc trên trái.
+        /// Chỉ gọi trên UI thread. Cùng một lượt thì không dựng lại (đổi node đang chọn không ảnh hưởng tab này).
+        /// </summary>
+        private void BuildDebug(GraphRunResult run, HImage? background)
+        {
+            if (ReferenceEquals(_debugFor, run)) return;
+            ClearDebug();
+            _debugFor = run;
+            if (background == null) return;
+
+            var graph = _editor.Model;
+            var overlays = new List<HObject>();
+            var colors = new List<string>();
+            var texts = new List<OverlayText>();
+
+            background.GetImageSize(out int width, out int _);
+            double arrowLen = Math.Max(40, width * 0.06);       // độ dài mũi tên hướng: 6% bề ngang ảnh
+            int colorIndex = 0;
+            var failed = new List<string>();
+
+            foreach (var node in graph.GetTopologicalOrder())
+            {
+                if (!run.Nodes.TryGetValue(node.Id, out var nr) || nr.OffBranch) continue;   // node ngoài nhánh: không vẽ
+                if (nr.Status != NodeStatus.Ok || nr.Result is not { Success: true })
+                    failed.Add($"{node.ToolName}: {nr.Message}");
+                if (nr.Result == null) continue;
+
+                var result = nr.Result;
+                string color = result.Success ? DebugColors[colorIndex++ % DebugColors.Length] : "red";
+
+                // Viền / vùng do node đưa ra để hiển thị (ảnh thì bỏ, vì ảnh đã là nền)
+                foreach (var obj in result.DisplayObjects)
+                {
+                    if (obj == null || obj is HImage || !obj.IsInitialized()) continue;
+                    overlays.Add(obj);
+                    colors.Add(color);
+                }
+
+                // Vật tìm được (cổng ra Pose): dấu + ở tâm, mũi tên theo hướng góc, chữ tọa độ.
+                // Có cả Reference (tâm model lúc học mẫu): vẽ tâm model trước (nằm dưới) + đoạn nối + độ lệch để so trực quan.
+                if (result.Success && result.All.TryGetValue("Pose", out var value) && value is Pose2D pose && pose.IsFinite)
+                {
+                    if (result.All.TryGetValue("Reference", out var refValue) && refValue is Pose2D reference && reference.IsFinite)
+                        AddReferenceMarks(pose, reference, arrowLen, overlays, colors, texts);
+                    AddPoseMarks(node.ToolName, pose, arrowLen, overlays, colors, texts);
+                }
+            }
+
+            // Nhãn kết luận to ở góc trên trái (cùng luật kết luận với lúc báo PLC)
+            var (verdict, message) = CycleRecordBuilder.Evaluate(graph, run);
+            string verdictColor = verdict switch { RunVerdict.Ok => "green", RunVerdict.Ng => "red", _ => "orange" };
+            texts.Insert(0, new OverlayText(verdict.ToString().ToUpperInvariant(), 10, 10, verdictColor, Size: 32, InWindow: true));
+            if (verdict != RunVerdict.Ok && !string.IsNullOrWhiteSpace(message))
+                texts.Insert(1, new OverlayText(message, 70, 10, verdictColor, Size: 12, InWindow: true));
+
+            string caption = failed.Count == 0
+                ? $"{verdict.ToString().ToUpperInvariant()} – mọi node chạy tốt"
+                : $"{verdict.ToString().ToUpperInvariant()} – {failed.Count} node không thành công: {string.Join(" | ", failed)}";
+            DebugDisplay = new ImageDisplay(background, overlays, caption, colors, texts);
+        }
+
+        /// <summary>Thêm dấu + ở tâm vật, mũi tên chỉ hướng góc và dòng chữ tọa độ (pixel) cho một tư thế vật.</summary>
+        private void AddPoseMarks(string name, Pose2D pose, double arrowLen,
+                                  List<HObject> overlays, List<string> colors, List<OverlayText> texts)
+        {
+            const string color = "magenta";
+            try
+            {
+                var (cross, arrow) = HalconHelper.GenPoseMarks(pose.Row, pose.Column, pose.AngleDeg, arrowLen);
+                _debugOwned.Add(cross);
+                overlays.Add(cross);
+                colors.Add(color);
+
+                _debugOwned.Add(arrow);
+                overlays.Add(arrow);
+                colors.Add(color);
+            }
+            catch (HalconException)
+            {
+                // Không dựng được hình (hiếm): bỏ qua dấu, vẫn ghi chữ
+            }
+
+            texts.Add(new OverlayText($"{name}: hàng {pose.Row:F1}, cột {pose.Column:F1}, góc {pose.AngleDeg:F2}°",
+                                      pose.Row + arrowLen * 0.6, pose.Column + arrowLen * 0.6, color));
+        }
+
+        /// <summary>
+        /// Tâm model (tư thế vật lúc học mẫu): dấu + và mũi tên xanh dương nhạt, đoạn nối vàng từ tâm model tới tâm hiện tại,
+        /// và dòng chữ độ lệch (pixel, độ) để so trực quan. Gắp đúng như lúc dạy thì hai dấu trùng nhau.
+        /// </summary>
+        private void AddReferenceMarks(Pose2D pose, Pose2D reference, double arrowLen,
+                                       List<HObject> overlays, List<string> colors, List<OverlayText> texts)
+        {
+            const string refColor = "#7fc8ff";          // xanh dương nhạt (mã màu: tên màu Halcon khác nhau theo phiên bản)
+            double dRow = pose.Row - reference.Row;
+            double dCol = pose.Column - reference.Column;
+            double dist = Math.Sqrt(dRow * dRow + dCol * dCol);
+            double dAngle = Pose2D.NormalizeAngle(pose.AngleDeg - reference.AngleDeg);
+            try
+            {
+                var (cross, arrow) = HalconHelper.GenPoseMarks(reference.Row, reference.Column, reference.AngleDeg, arrowLen);
+                _debugOwned.Add(cross);
+                overlays.Add(cross);
+                colors.Add(refColor);
+
+                _debugOwned.Add(arrow);
+                overlays.Add(arrow);
+                colors.Add(refColor);
+
+                if (dist >= 0.5)      // lệch quá nhỏ thì đoạn nối chỉ là một chấm: bỏ
+                {
+                    var link = new HXLDCont(new HTuple(reference.Row, pose.Row), new HTuple(reference.Column, pose.Column));
+                    _debugOwned.Add(link);
+                    overlays.Add(link);
+                    colors.Add("yellow");
+                }
+            }
+            catch (HalconException)
+            {
+                // Không dựng được hình (hiếm): bỏ qua dấu, vẫn ghi chữ
+            }
+
+            texts.Add(new OverlayText($"tâm model: hàng {reference.Row:F1}, cột {reference.Column:F1}, góc {reference.AngleDeg:F2}°",
+                                      reference.Row - arrowLen * 0.9, reference.Column + arrowLen * 0.6, refColor));
+            texts.Add(new OverlayText($"lệch: Δhàng {dRow:+0.0;-0.0;0.0}  Δcột {dCol:+0.0;-0.0;0.0} px ({dist:F1} px)  Δgóc {dAngle:+0.00;-0.00;0.00}°",
+                                      pose.Row + arrowLen * 1.0, pose.Column + arrowLen * 0.6, "yellow"));
+        }
+
+        /// <summary>Đặt tab Debug về trống RỒI mới giải phóng các hình tab này tự tạo.</summary>
+        private void ClearDebug()
+        {
+            DebugDisplay = ImageDisplay.Empty;
+            foreach (var obj in _debugOwned) obj.Dispose();
+            _debugOwned.Clear();
+            _debugFor = null;
         }
 
         // ================= LOG =================

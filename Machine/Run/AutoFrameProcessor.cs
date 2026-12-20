@@ -31,6 +31,8 @@ namespace Machine.Run
         private readonly Action<string> _log;
         private readonly Action<VisionNode, NodeRun>? _onNodeFinished;
         private volatile bool _closed;
+        private volatile Task _saving = Task.CompletedTask;   // việc lưu ảnh của lượt trước (chạy nền); volatile: UI thread đọc trong FlushAsync
+        private long _saveId;                        // số thứ tự bản ghi khi lưu
 
         /// <param name="graph">Đồ thị (đã khóa sửa trong lúc tự động).</param>
         /// <param name="saveFolder">null = không lưu ảnh và kết quả.</param>
@@ -65,18 +67,33 @@ namespace Machine.Run
         /// <summary>Đang tắt tự động: ảnh đến sau lúc này trả Error, không chạy đồ thị.</summary>
         public void Close() => _closed = true;
 
+        /// <summary>
+        /// Chờ việc lưu ảnh chạy nền của lượt cuối xong (gọi khi tắt tự động, sau khi lượt đang chạy đã xong).
+        /// Nhờ vậy kết quả tự động được giao cho giao diện TRƯỚC khi tắt xong, không đè lên lượt chạy tay sau đó,
+        /// và đóng app ngay sau khi tắt không làm hỏng file đang lưu. Lỗi lưu đã ghi log nên ở đây không ném.
+        /// </summary>
+        public async Task FlushAsync()
+        {
+            try { await _saving.ConfigureAwait(false); }
+            catch { /* lỗi lưu đã ghi log trong SaveThenFinishAsync */ }
+        }
+
         /// <summary>Đúng chữ ký FrameProcessor. NHẬN QUYỀN SỞ HỮU ảnh: luôn Dispose, kể cả khi lỗi.</summary>
         public async Task<FrameResult> ProcessAsync(int fov, string camera, HImage image, CancellationToken ct)
         {
+            // Lượt trước còn đang lưu ảnh thì chờ xong (giữ đúng thứ tự hiển thị, ảnh lượt trước chưa bị giải phóng)
+            try { await _saving.ConfigureAwait(false); } catch { /* lỗi lưu đã ghi log */ }
+
             var sources = new Dictionary<string, HImage> { [camera] = image };
             GraphRunResult? run = null;
             string status = "Lỗi khi chạy";
+            bool savingLater = false;        // true = việc giải phóng ảnh và giao kết quả để cho tác vụ lưu làm
 
             try
             {
                 if (_closed) return new FrameResult(RunVerdict.Error, QrState.None);   // đang tắt dở
 
-                // 1. Kế hoạch theo bảng FOV (VisionCycle đã kiểm FOV có trong bảng và đúng camera)
+                // 1. Kế hoạch theo bảng FOV
                 var plan = GraphRunner.Plan(_graph, RunMode.Live, fov, _table, _firstCamera);
                 if (plan.Error != null)
                 {
@@ -89,7 +106,7 @@ namespace Machine.Run
                 foreach (var w in plan.Warnings) _log(w);
                 Starting?.Invoke(fov);
 
-                // 2. Chạy đồ thị (luồng nền)
+                // 2. Chạy đồ thị
                 var startedAt = DateTime.Now;
                 var sw = Stopwatch.StartNew();
                 run = await GraphRunner.ExecuteAsync(_graph, plan.Options!, sources, _logger, _onNodeFinished, ct)
@@ -102,14 +119,14 @@ namespace Machine.Run
                     : $"Tự động FOV {fov}: {bad}/{run.Nodes.Count} node không thành công ({sw.ElapsedMilliseconds} ms)";
                 _log(status);
 
-                // 3. Kết luận, lịch sử QR, ghi độ bù, lưu ảnh
+                // 3. Kết luận, lịch sử QR, ghi độ bù – KHÔNG lưu ảnh ở đây (saveFolder: null)
                 var fin = await _runner.FinishAsync(
                     _graph, run, RunMode.Live,
                     fullRun: true,
                     images: sources,
                     startedAt: startedAt,
                     durationMs: sw.ElapsedMilliseconds,
-                    saveFolder: _saveFolder,
+                    saveFolder: null,
                     ct: ct).ConfigureAwait(false);
 
                 var (lines, suffix) = RunFinishText.Describe(fin);
@@ -119,13 +136,21 @@ namespace Machine.Run
                 // 4. Mã QR lượt OK → hàng đợi mã test
                 if (fin.OkCodes.Count > 0) OkCodes?.Invoke(fin.OkCodes);
 
+                // 5. Lưu ảnh chạy nền SAU khi trả kết quả (VisionCycle bật bit OK/NG ngay)
+                if (_saveFolder != null)
+                {
+                    string? extra = fin.Dispatch.Attempted ? fin.Dispatch.Message : null;
+                    _saving = SaveThenFinishAsync(run, sources, image, startedAt, sw.ElapsedMilliseconds, extra, status);
+                    savingLater = true;
+                }
+
                 return new FrameResult(fin.Verdict, fin.Qr);
             }
             catch (OperationCanceledException)
             {
                 status = "Đã dừng";
                 _log("Lượt tự động bị hủy.");
-                throw;                                // VisionCycle tự báo Err cho PLC
+                throw;
             }
             catch (Exception ex)
             {
@@ -135,14 +160,43 @@ namespace Machine.Run
             }
             finally
             {
-                // Ảnh camera: GraphRunResult đã có bản copy riêng; ResultArchiver đã lưu xong
-                image.Dispose();
-
-                // Giao kết quả cho người nghe (giao diện giữ và giải phóng khi có lượt mới)
-                var finished = Finished;
-                if (finished != null) finished(run, status);
-                else run?.Dispose();
+                // Không lưu (hoặc lỗi trước khi tới bước lưu): giải phóng và giao kết quả ngay như cũ
+                if (!savingLater) Handover(run, image, status);
             }
+        }
+
+        /// <summary>Chạy nền: lưu ảnh + kết quả, rồi mới giải phóng ảnh và giao kết quả cho giao diện.</summary>
+        private async Task SaveThenFinishAsync(GraphRunResult run, Dictionary<string, HImage> sources, HImage image,
+                                               DateTime startedAt, long durationMs, string? extra, string status)
+        {
+            try
+            {
+                var record = CycleRecordBuilder.Build(_graph, run, Interlocked.Increment(ref _saveId),
+                                                      startedAt, durationMs, RunMode.Live, extraMessage: extra);
+                var sw = Stopwatch.StartNew();
+                string folder = await Task.Run(() => new ResultArchiver(_saveFolder!).Save(record, _graph, run, sources))
+                                          .ConfigureAwait(false);
+                _log($"[lưu] {record.Verdict}: {folder} ({sw.ElapsedMilliseconds} ms, sau khi đã báo PLC)");
+                status += $" | Đã lưu ({record.Verdict})";
+            }
+            catch (Exception ex)
+            {
+                _log($"[lưu - LỖI] {ex.Message}");            // lỗi lưu không ảnh hưởng kết quả đã báo PLC
+                status += " | LỖI lưu";
+            }
+            finally
+            {
+                Handover(run, image, status);
+            }
+        }
+
+        /// <summary>Giải phóng ảnh camera và giao kết quả cho giao diện (không ai nghe thì tự giải phóng).</summary>
+        private void Handover(GraphRunResult? run, HImage image, string status)
+        {
+            image.Dispose();
+            var finished = Finished;
+            if (finished != null) finished(run, status);
+            else run?.Dispose();
         }
     }
 }
