@@ -10,39 +10,55 @@ namespace Machine.Fixture
     public enum JobStep
     {
         /// <summary>Đã gắn mã và khuôn đã đóng, đang gửi START (nếu app tắt giữa chừng thì không biết START đã đi chưa).</summary>
+        // Đã đóng khuôn, đã gắn mã, CHƯA xác nhận START
         Closed,
         /// <summary>Đã gửi START, đang chờ khuôn test xong.</summary>
+        // Đã gửi START, khuôn đang test
         Started,
         /// <summary>Khuôn đã báo kết quả cuối (PASS / FAIL...), chờ robot gắp ra.</summary>
+        // Đã có kết quả cuối (PASS / FAIL / NAN), chờ robot gắp ra
         Done,
         /// <summary>Không chắc START đã gửi hay khuôn không trả lời khi hỏi STATE: cần người kiểm tra.</summary>
+        // Có sự cố (START lỗi, khuôn báo ERROR, không trả lời STATE...): chờ người kiểm tra
         NeedsCheck
     }
 
     public sealed class QueuedCode
     {
+        // Mã QR
         public string Code { get; set; } = "";
+        // Lúc vào hàng đợi
         public DateTime At { get; set; } = DateTime.Now;
 
         /// <summary>false: mã đọc từ file sau lần tắt app, chờ người dùng xác nhận mới được gắn vào khuôn.</summary>
+        // Đã được người dùng xác nhận chưa (sau khi mở lại app, mã cũ phải xác nhận lại mới được dùng)
         public bool Confirmed { get; set; } = true;
     }
 
     public sealed class FixtureJob
     {
+        // Số khuôn đang test mã này
         public int FixtureNo { get; set; }
+        // Mã QR
         public string Code { get; set; } = "";
+        // Đang ở bước nào (Closed / Started / Done / NeedsCheck)
         public JobStep Step { get; set; }
+        // Kết quả slot khuôn báo
         public SlotState Result { get; set; } = SlotState.Unknown;
+        // Thời điểm cập nhật gần nhất
         public DateTime At { get; set; } = DateTime.Now;
+        // Ghi chú (lý do cần kiểm tra...)
         public string Note { get; set; } = "";
 
+        // Đang chờ khuôn trả lời STATE lúc bật (không lưu xuống file)
         [JsonIgnore] public bool AwaitingState { get; set; }
     }
 
     internal sealed class JobFile
     {
+        // Hàng đợi mã chờ đưa vào khuôn
         public List<QueuedCode> Queue { get; set; } = new();
+        // Mã đang test ở từng khuôn
         public List<FixtureJob> Jobs { get; set; } = new();
     }
 
@@ -60,24 +76,33 @@ namespace Machine.Fixture
     /// </summary>
     public sealed class TestJobQueue
     {
+        // Cách ghi file JSON: có xuống dòng, enum ghi bằng chữ
         private static readonly JsonSerializerOptions Options = new()
         {
             WriteIndented = true,
             Converters = { new JsonStringEnumConverter() }
         };
 
+        // Cấu hình (đọc ô 'Gửi START')
         private readonly DeviceCatalog _catalog;
+        // Hàm gửi START cho khuôn số n kèm mã (FixtureSystem cung cấp); trả lỗi hoặc null
         private readonly Func<int, string, Task<string?>> _sendStart;
+        // Hàm ghi log
         private readonly Action<string, string> _log;
+        // Khóa: hàng đợi có thể bị gọi từ nhiều luồng (vision, bắt tay, giao diện)
         private readonly object _lock = new();
+        // Đường dẫn file test_jobs.json
         private readonly string _path;
+        // Hàng đợi mã (đầu danh sách = mã được lấy trước)
         private List<QueuedCode> _queue = new();
+        // Mã đang test theo khuôn
         private List<FixtureJob> _jobs = new();
 
         // Khuôn đã test xong (PASS / FAIL / REPAIR...), hàng còn bên trong, chờ app mở và robot gắp ra. Hết khi robot báo gắp ra (bit có hàng PLC về 0).
         private readonly HashSet<int> _needPickOut = new();
 
         /// <summary>Có thay đổi (hàng đợi hoặc trạng thái): cửa sổ hiển thị tự làm mới. Có thể bắn từ luồng nền.</summary>
+        // Bắn ra mỗi khi dữ liệu đổi (giao diện vẽ lại cửa sổ 'Mã test')
         public event Action? Changed;
 
         /// <param name="sendStart">Gửi START:&lt;mã&gt; cho khuôn số (số khuôn, mã); trả null nếu START_OK, ngược lại là lý do lỗi.
@@ -88,8 +113,10 @@ namespace Machine.Fixture
             _catalog = catalog;
             _sendStart = sendStart;
             _log = log;
+            // Mặc định lưu ở %AppData%\VisionGraph\test_jobs.json
             _path = path ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "test_jobs.json");
+            // Đọc lại hàng đợi đã lưu (để tắt app không mất mã đang chạy)
             Load();
         }
 
@@ -99,6 +126,7 @@ namespace Machine.Fixture
         /// Cài đặt khuôn test "Gửi START:mã cho khuôn sau khi đóng" (mặc định bật). Tắt (để thử): vẫn gắn mã và chạy chu trình như thường
         /// nhưng KHÔNG gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra.
         /// </summary>
+        // Có gửi START sau khi đóng không (ô cấu hình 'SendStart'; tắt = chế độ thử)
         public bool SendStart => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "SendStart") != "false";
 
         // ---------- Đọc ra ----------
@@ -106,6 +134,7 @@ namespace Machine.Fixture
         /// <summary>Bản sao danh sách mã QR đang chờ đưa vào khuôn (an toàn khi đọc từ luồng khác).</summary>
         public IReadOnlyList<QueuedCode> QueueSnapshot()
         {
+            // Bản sao hàng đợi (an toàn khi đọc từ luồng khác)
             lock (_lock) return _queue.Select(q => new QueuedCode { Code = q.Code, At = q.At, Confirmed = q.Confirmed }).ToList();
         }
 
@@ -113,6 +142,7 @@ namespace Machine.Fixture
         public IReadOnlyList<FixtureJob> JobsSnapshot()
         {
             lock (_lock)
+                // Bản sao danh sách mã đang test, sắp theo số khuôn
                 return _jobs.OrderBy(j => j.FixtureNo).Select(j => new FixtureJob
                 {
                     FixtureNo = j.FixtureNo,
@@ -125,6 +155,7 @@ namespace Machine.Fixture
         }
 
         /// <summary>Có mã đọc từ file đang chờ xác nhận không.</summary>
+        // Còn mã chưa xác nhận không
         public bool HasUnconfirmed { get { lock (_lock) return _queue.Any(q => !q.Confirmed); } }
 
         // ---------- Mã từ vision ----------
@@ -132,13 +163,16 @@ namespace Machine.Fixture
         /// <summary>Vision vừa quét được một mã: xếp vào cuối hàng đợi. Mã đã có trong hàng đợi hoặc đang gắn khuôn thì bỏ qua.</summary>
         public void Enqueue(string code)
         {
+            // Bỏ dấu cách thừa; mã rỗng thì bỏ qua
             code = (code ?? "").Trim();
             if (code.Length == 0) return;
 
             bool added;
             lock (_lock)
             {
+                // Chỉ thêm nếu mã chưa có trong hàng đợi và chưa đang test (chống quét trùng)
                 added = !_queue.Any(q => q.Code == code) && !_jobs.Any(j => j.Code == code);
+                // Thêm vào CUỐI hàng đợi rồi lưu file
                 if (added) { _queue.Add(new QueuedCode { Code = code }); Save(); }
             }
             Log(added ? $"Vision quét mã {code}: vào hàng đợi" : $"Mã {code} đã có trong hàng đợi / đang test, bỏ qua");
@@ -148,6 +182,7 @@ namespace Machine.Fixture
         /// <summary>Xác nhận mọi mã đang chờ (cho phép đưa vào khuôn) rồi lưu file.</summary>
         public void ConfirmAll()
         {
+            // Xác nhận mọi mã trong hàng đợi (cho phép dùng) rồi lưu
             lock (_lock) { foreach (var q in _queue) q.Confirmed = true; Save(); }
             Changed?.Invoke();
         }
@@ -155,6 +190,7 @@ namespace Machine.Fixture
         /// <summary>Xóa một mã khỏi hàng chờ rồi lưu file.</summary>
         public void RemoveQueued(string code)
         {
+            // Xóa một mã khỏi hàng đợi rồi lưu
             lock (_lock) { _queue.RemoveAll(q => q.Code == code); Save(); }
             Changed?.Invoke();
         }
@@ -162,6 +198,7 @@ namespace Machine.Fixture
         /// <summary>Xóa bản ghi của một khuôn (người dùng kiểm tra xong, hoặc khuôn đã được dọn tay).</summary>
         public void ClearJob(int fixtureNo)
         {
+            // Xóa mã đang test của khuôn (người dùng xử lý xong) và bỏ cờ chờ gắp ra
             lock (_lock) { _jobs.RemoveAll(j => j.FixtureNo == fixtureNo); _needPickOut.Remove(fixtureNo); Save(); }
             Changed?.Invoke();
         }
@@ -171,6 +208,7 @@ namespace Machine.Fixture
         {
             lock (_lock)
             {
+                // Đưa mã đang ở khuôn về ĐẦU hàng đợi (dùng lại cho khuôn khác)
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
                 if (job == null) return;
                 _queue.Insert(0, new QueuedCode { Code = job.Code });
@@ -191,24 +229,33 @@ namespace Machine.Fixture
             FixtureJob job;
             lock (_lock)
             {
+                // Mã cũ của khuôn này (nếu có)
                 var old = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
+                // Mã cũ chưa xong → không gắn mã mới (tránh lẫn mã)
                 if (old != null && old.Step != JobStep.Done)
                     return $"Khuôn {fixtureNo:00} còn mã {old.Code} chưa xong ({old.Step}), không gắn mã mới";
+                // Mã cũ đã xong → xóa đi
                 if (old != null) _jobs.Remove(old);
 
+                // Lấy mã ĐẦU TIÊN đã xác nhận trong hàng đợi
                 var next = _queue.FirstOrDefault(q => q.Confirmed);
+                // Không có mã → báo lỗi (khuôn vẫn đóng, không START)
                 if (next == null)
                     return _queue.Count > 0
                         ? $"Khuôn {fixtureNo:00} đã đóng nhưng các mã trong hàng đợi chưa được xác nhận (mở cửa sổ 'Mã test')"
                         : $"Khuôn {fixtureNo:00} đã đóng nhưng không có mã quét nào đang chờ";
+                // Lấy mã ra khỏi hàng đợi
                 _queue.Remove(next);
 
+                // Tạo bản ghi: khuôn này đang giữ mã này, bước Closed
                 job = new FixtureJob { FixtureNo = fixtureNo, Code = next.Code, Step = JobStep.Closed, At = DateTime.Now };
                 _jobs.Add(job);
+                // Lưu TRƯỚC khi gửi START
                 Save();                                          // ghi trước khi gửi: crash giữa chừng thì còn dấu vết
             }
             Changed?.Invoke();
 
+            // Chế độ thử (tắt gửi START): coi như test xong ngay
             if (!SendStart)
             {
                 lock (_lock)
@@ -216,6 +263,7 @@ namespace Machine.Fixture
                     job.Step = JobStep.Done;
                     job.Note = "Đang tắt gửi START (chế độ thử): không gửi START, coi như xong";
                     job.At = DateTime.Now;
+                    // Đánh dấu khuôn cần mở cho robot gắp ra
                     _needPickOut.Add(fixtureNo);
                     Save();
                 }
@@ -229,12 +277,14 @@ namespace Machine.Fixture
             string? error = null;
             try
             {
+                // Gửi lệnh START_xx kèm mã; null = khuôn trả START_OK
                 error = await _sendStart(fixtureNo, job.Code);       // null = START_OK
             }
             catch (Exception ex) { error = ex.Message; }
 
             lock (_lock)
             {
+                // START được → bước Started; lỗi → NeedsCheck (chờ người kiểm tra)
                 if (error == null) { job.Step = JobStep.Started; job.Note = ""; }
                 else { job.Step = JobStep.NeedsCheck; job.Note = "Gửi START lỗi: " + error; }
                 job.At = DateTime.Now;
@@ -254,16 +304,21 @@ namespace Machine.Fixture
             string? historyCode = null;
             lock (_lock)
             {
+                // Tìm mã đang test ở khuôn này; không có thì bỏ qua
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
                 if (job == null) return;
+                // Có kết quả rồi → không còn chờ STATE
                 job.AwaitingState = false;
 
+                // Xử lý theo trạng thái slot khuôn báo
                 switch (state)
                 {
+                    // BUSY: khuôn đang test → bước Started (nếu chưa xong)
                     case SlotState.Busy:
                         if (job.Step != JobStep.Done) { job.Step = JobStep.Started; job.Note = ""; }
                         break;
 
+                    // REPAIR: bỏ mã, khuôn chờ robot gắp ra
                     case SlotState.Repair:
                         // Coi như chưa test: bỏ mã này (sản phẩm đưa lại sẽ được quét lại như sản phẩm mới),
                         // khuôn vẫn mở cho robot gắp sản phẩm ra
@@ -273,6 +328,7 @@ namespace Machine.Fixture
                         message = $"Khuôn {fixtureNo:00} báo REPAIR: bỏ mã {job.Code}, coi như chưa test (quét lại khi test lại)";
                         break;
 
+                    // ERROR: giữ khuôn đóng, chờ người kiểm tra
                     case SlotState.Error:
                         // Khuôn báo lỗi: app KHÔNG xử lý tự động (không mở, không báo PLC). Khuôn giữ đóng, chờ người kiểm tra
                         // trong cửa sổ 'Mã test'; các khuôn khác vẫn chạy.
@@ -284,23 +340,29 @@ namespace Machine.Fixture
                         message = $"[LỖI] Khuôn {fixtureNo:00} mã {job.Code}: ERROR, giữ khuôn đóng, chờ người kiểm tra";
                         break;
 
+                    // PASS / FAIL / NAN: test xong
                     case SlotState.Pass:
                     case SlotState.Fail:
                     case SlotState.Nan:
+                        // Bước Done + ghi kết quả
                         job.Step = JobStep.Done;
                         job.Result = state;
                         job.Note = "";
                         job.At = DateTime.Now;
+                        // Đánh dấu cần mở cho robot gắp ra (AutoOpen sẽ mở và ghi mã kết quả xuống D1001)
                         _needPickOut.Add(fixtureNo);
                         historyCode = job.Code;
                         message = $"Khuôn {fixtureNo:00} mã {job.Code}: {state.ToString().ToUpperInvariant()}";
                         break;
 
+                    // Trạng thái khác (EMPTY, UNKNOWN...): không làm gì
                     default:
                         return;
                 }
+                // Lưu file sau mỗi thay đổi
                 Save();
             }
+            // Ghi lịch sử kết quả khuôn cho mã này
             if (historyCode != null) HistoryService.Fixture(historyCode, fixtureNo, state);       // lịch sử: kết quả cuối của khuôn
             if (message != null) Log(message, error: message.StartsWith("[LỖI]"));
             Changed?.Invoke();
@@ -312,14 +374,17 @@ namespace Machine.Fixture
             bool stillActive = false;
             lock (_lock)
             {
+                // Robot đã gắp ra: bỏ cờ chờ gắp ra
                 _needPickOut.Remove(fixtureNo);
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
                 if (job != null)
                 {
+                    // Mã đã xong → xóa bản ghi (khuôn trở thành khuôn trống); mã CHƯA xong → giữ lại để kiểm tra
                     if (job.Step == JobStep.Done) { _jobs.Remove(job); Save(); }
                     else stillActive = true;
                 }
             }
+            // Gắp ra khi chưa có kết quả là bất thường: ghi log lỗi
             if (stillActive) Log($"[LỖI] Robot gắp ra khỏi khuôn {fixtureNo:00} khi mã chưa có kết quả, giữ bản ghi để kiểm tra", error: true);
             Changed?.Invoke();
         }
@@ -327,24 +392,28 @@ namespace Machine.Fixture
         /// <summary>Khuôn đã test xong, hàng còn trong khuôn, cần mở cho robot gắp ra.</summary>
         public bool NeedsPickOut(int fixtureNo)
         {
+            // Khuôn này có đang chờ robot gắp ra không
             lock (_lock) return _needPickOut.Contains(fixtureNo);
         }
 
         /// <summary>Bước của mã đang gắn với khuôn, hoặc null nếu khuôn không có mã.</summary>
         public JobStep? StepOf(int fixtureNo)
         {
+            // Bước hiện tại của mã ở khuôn này (null = không có mã)
             lock (_lock) return _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo)?.Step;
         }
 
         /// <summary>Khuôn đang có mã (đang test hoặc chờ kiểm tra), không phải khuôn trống.</summary>
         public bool HasJob(int fixtureNo)
         {
+            // Khuôn này có đang giữ mã không
             lock (_lock) return _jobs.Any(j => j.FixtureNo == fixtureNo);
         }
 
         /// <summary>Số mã đã xác nhận đang chờ trong hàng đợi (mỗi mã cần một khuôn trống để robot bỏ vào).</summary>
         public int ConfirmedQueueCount()
         {
+            // Số mã đã xác nhận trong hàng đợi (dùng để tính cần mở bao nhiêu khuôn trống)
             lock (_lock) return _queue.Count(q => q.Confirmed);
         }
 
@@ -354,6 +423,7 @@ namespace Machine.Fixture
             lock (_lock)
             {
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
+                // Mã cần kiểm tra → trả lý do (khóa an toàn dùng để chặn), không thì null
                 return job?.Step == JobStep.NeedsCheck ? $"mã {job.Code} cần kiểm tra ({job.Note})" : null;
             }
         }
@@ -364,6 +434,7 @@ namespace Machine.Fixture
             lock (_lock)
             {
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
+                // Lý do không được mở theo bước của mã: chưa có kết quả / cần kiểm tra → chặn; còn lại (Done, không có mã) → được mở
                 return job?.Step switch
                 {
                     JobStep.Closed or JobStep.Started => $"mã {job.Code} chưa có kết quả test, chưa được mở",
@@ -384,19 +455,23 @@ namespace Machine.Fixture
             int no = fixture.FixtureNo;
             lock (_lock)
             {
+                // Đánh dấu đang chờ khuôn trả lời STATE
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == no);
                 if (job != null) job.AwaitingState = true;
             }
 
+            // Gửi STATE; trả lời của khuôn (B / P / F / R...) đi qua OnSlotResult và xóa cờ chờ
             await fixture.RunCommandAsync(FixtureCommand.State);
 
             string code;
             lock (_lock)
             {
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == no);
+                // Đã có trả lời (cờ bị xóa) hoặc không có mã → xong
                 if (job == null || !job.AwaitingState) return;
                 job.AwaitingState = false;
                 code = job.Code;
+                // Không trả lời mà mã đang Closed / Started → chuyển NeedsCheck
                 if (job.Step is JobStep.Closed or JobStep.Started)
                 {
                     job.Step = JobStep.NeedsCheck;
@@ -415,15 +490,20 @@ namespace Machine.Fixture
         {
             try
             {
+                // Chưa có file → hàng đợi rỗng
                 if (!File.Exists(_path)) return;
+                // Đọc file JSON
                 var file = JsonSerializer.Deserialize<JobFile>(File.ReadAllText(_path), Options);
                 if (file == null) return;
                 _queue = file.Queue;
+                // Mã cũ trong hàng đợi: bỏ xác nhận, người dùng phải xác nhận lại
                 foreach (var q in _queue) q.Confirmed = false;           // sau lần tắt app: chờ người dùng xác nhận
                 _jobs = file.Jobs;
+                // Mã đã xong từ lần trước → vẫn cần mở cho robot gắp ra
                 foreach (var j in _jobs.Where(j => j.Step == JobStep.Done)) _needPickOut.Add(j.FixtureNo);      // đã xong mà chưa gắp ra
 
                 // Bước Closed còn lại từ lần trước: không biết START đã đi chưa
+                // Mã đang ở bước Closed (đã đóng, chưa rõ đã START chưa) → NeedsCheck
                 foreach (var j in _jobs.Where(j => j.Step == JobStep.Closed))
                 {
                     j.Step = JobStep.NeedsCheck;
@@ -432,6 +512,7 @@ namespace Machine.Fixture
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
+                // File hỏng: đổi tên thành .loi_<thời gian> để giữ lại, dùng hàng đợi rỗng
                 try { File.Move(_path, _path + ".loi_" + DateTime.Now.ToString("yyyyMMdd_HHmmss")); } catch { }
                 _queue = new(); _jobs = new();
             }
@@ -442,14 +523,18 @@ namespace Machine.Fixture
         {
             try
             {
+                // Tạo thư mục nếu chưa có
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
                 string tmp = _path + ".tmp";
+                // Ghi ra file tạm trước
                 File.WriteAllText(tmp, JsonSerializer.Serialize(new JobFile { Queue = _queue, Jobs = _jobs }, Options));
+                // Rồi thay file thật (mất điện giữa chừng không hỏng file cũ)
                 if (File.Exists(_path)) File.Replace(tmp, _path, null);
                 else File.Move(tmp, _path);
             }
             catch (Exception ex)
             {
+                // Không ghi được (ổ đầy, không có quyền...): chỉ ghi log
                 _log("LỖI", "Không ghi được " + _path + ": " + ex.Message);
             }
         }
