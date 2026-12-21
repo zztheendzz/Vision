@@ -167,16 +167,20 @@ namespace Machine.Fixture
             code = (code ?? "").Trim();
             if (code.Length == 0) return;
 
-            bool added;
+            string? duplicate;
             lock (_lock)
             {
-                // Chỉ thêm nếu mã chưa có trong hàng đợi và chưa đang test (chống quét trùng)
-                added = !_queue.Any(q => q.Code == code) && !_jobs.Any(j => j.Code == code);
+                // Mã trùng: vẫn thêm vào hàng đợi, chỉ ghi lại đang trùng ở đâu để cảnh báo
+                duplicate = _queue.Any(q => q.Code == code) ? "đã có trong hàng đợi"
+                          : _jobs.FirstOrDefault(j => j.Code == code) is { } job ? $"đang ở khuôn {job.FixtureNo:00} ({job.Step})"
+                          : null;
                 // Thêm vào CUỐI hàng đợi rồi lưu file
-                if (added) { _queue.Add(new QueuedCode { Code = code }); Save(); }
+                _queue.Add(new QueuedCode { Code = code });
+                Save();
             }
-            Log(added ? $"Vision quét mã {code}: vào hàng đợi" : $"Mã {code} đã có trong hàng đợi / đang test, bỏ qua");
-            if (added) Changed?.Invoke();
+            Log($"Vision quét mã {code}: vào hàng đợi");
+            if (duplicate != null) _log("CẢNH BÁO", $"Mã {code} bị TRÙNG ({duplicate}): vẫn đưa vào hàng đợi");
+            Changed?.Invoke();
         }
 
         /// <summary>Xác nhận mọi mã đang chờ (cho phép đưa vào khuôn) rồi lưu file.</summary>
@@ -190,8 +194,13 @@ namespace Machine.Fixture
         /// <summary>Xóa một mã khỏi hàng chờ rồi lưu file.</summary>
         public void RemoveQueued(string code)
         {
-            // Xóa một mã khỏi hàng đợi rồi lưu
-            lock (_lock) { _queue.RemoveAll(q => q.Code == code); Save(); }
+            // Xóa MỘT mã (dòng đầu tiên khớp) khỏi hàng đợi rồi lưu
+            lock (_lock)
+            {
+                int i = _queue.FindIndex(q => q.Code == code);
+                if (i >= 0) _queue.RemoveAt(i);
+                Save();
+            }
             Changed?.Invoke();
         }
 
