@@ -310,6 +310,8 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                     Int("Hs.CloseDelayMs", "Trễ trước khi ĐÓNG (ms)", 0, 0, 600000, "Bắt tay robot",
                         "Từ lúc thấy bit 'robot bỏ hàng vào' = 1 (đã hạ bit) đến lúc kiểm tra có hàng và gửi lệnh đóng."),
                     Int("Hs.PollMs", "Chu kỳ đọc bit (ms)", 50, 10, 1000, "Bắt tay robot"),
+                    new FieldDef("Hs.NoMoreBit", "Bit không bỏ hàng nữa (PLC báo, app chỉ đọc)", FieldKind.Address, "", "Bắt tay robot",
+                        Hint: "Để trống = không dùng. Bit = 1: robot gắp hàng ra xong thì app đóng khuôn luôn (sau 'Trễ trước khi ĐÓNG'), không mở khuôn trống chờ hàng. Bit = 0: chạy như cũ."),
                 }.Concat(FixtureProtocolFields()).ToArray(),
                 DeviceFields = new[]
                 {
