@@ -209,6 +209,10 @@
                     <TabItem Header="Graph1.vgraph">
                         <viewsGraph:GraphEditorView />
                     </TabItem>
+                    <TabItem Header="Tự động"
+                             ToolTip="Chạy tự động: trạng thái từng khuôn (nút Reset ở mỗi khuôn), log, ảnh vừa xử lý">
+                        <viewsRun:AutoScreenView />
+                    </TabItem>
                     <TabItem Header="Debug"
                              ToolTip="Ảnh của lượt vừa chạy (tự động hoặc chạy tay) + viền / vùng của mọi node, tâm và hướng vật, nhãn OK / NG">
                         <viewsRun:ImageViewerPanel Title="Debug" Display="{Binding Run.DebugDisplay}" />

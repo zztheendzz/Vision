@@ -61,6 +61,9 @@ namespace UI.Main
         /// <summary>Bản đồ tín hiệu PLC của máy (địa chỉ bit / thanh ghi, sửa trên giao diện).</summary>
         public PlcMapViewModel PlcMap { get; }
 
+        /// <summary>Màn Tự động: ô trạng thái từng khuôn + nút Reset, log, ảnh vừa xử lý.</summary>
+        public UI.Run.AutoScreenViewModel Auto { get; }
+
         /// <summary>Tạo file hiệu chuẩn camera - robot từ file CSV các cặp điểm.</summary>
         public IRelayCommand CalibrateFromCsvCommand { get; }
 
@@ -80,6 +83,7 @@ namespace UI.Main
             AutoCal = new AutoCalibrationViewModel(Devices.Manager, Run, dialogs, offsets);
             PlcMap = new PlcMapViewModel(Devices.Manager, dialogs);
             PlcMap.AttachDevices(Devices);          // địa chỉ PLC trong cấu hình thiết bị cũng sửa ở cửa sổ Bảng tín hiệu
+            Auto = new UI.Run.AutoScreenViewModel(Devices.Fixtures, Run);     // màn Tự động: đọc khuôn + hàng đợi mã mỗi 500 ms
 
             // Nhật ký PLC ghi kèm tên bit / thanh ghi: "M310 [Bit báo chụp ảnh] = 0", "M311 [FOV 1 OK] = 1"
             Communication.Plc.PlcAddressNames.SetSource(() => Machine.Signals.PlcAddressBook.Build(Devices.Catalog, PlcMap.Map, FovTable));
