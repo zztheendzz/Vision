@@ -175,15 +175,16 @@
         <!-- ================= VÙNG LÀM VIỆC ================= -->
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="240" MinWidth="160" />
-                <ColumnDefinition Width="4" />
+                <!-- Cột trái (Toolbox + Thuộc tính): chỉ hiện ở tab Graph và khi nút Toolbox đang bật (MainWindow.xaml.cs: UpdateLeftPanel) -->
+                <ColumnDefinition x:Name="LeftCol" Width="240" MinWidth="160" />
+                <ColumnDefinition x:Name="LeftSplitCol" Width="4" />
                 <ColumnDefinition Width="*" MinWidth="300" />
                 <ColumnDefinition Width="4" />
                 <ColumnDefinition Width="420" MinWidth="240" />
             </Grid.ColumnDefinitions>
 
             <!-- Cột trái: Toolbox (trên) và Thuộc tính (dưới) -->
-            <Grid Grid.Column="0">
+            <Grid x:Name="LeftPanel" Grid.Column="0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="3*" MinHeight="120" />
                     <RowDefinition Height="4" />
@@ -194,7 +195,7 @@
                 <views:PropertiesPanel Grid.Row="2" />
             </Grid>
 
-            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" />
+            <GridSplitter x:Name="LeftSplitter" Grid.Column="1" Width="4" HorizontalAlignment="Stretch" />
 
             <!-- Cột giữa: đồ thị (trên) và các tab Output / Kết nối / Kết quả (dưới) -->
             <Grid Grid.Column="2">
@@ -205,11 +206,30 @@
                 </Grid.RowDefinitions>
 
                 <!-- Màn chính: bấm tab để chuyển giữa đồ thị (kéo thả tool) và màn Debug (kết quả lượt chạy vẽ lên ảnh) -->
-                <TabControl Grid.Row="0">
-                    <TabItem Header="Graph1.vgraph">
-                        <viewsGraph:GraphEditorView />
+                <TabControl x:Name="MainTabs" Grid.Row="0" SelectionChanged="MainTabs_SelectionChanged">
+                    <TabItem x:Name="GraphTab" Header="Graph1.vgraph">
+                        <DockPanel>
+                            <!-- Thanh nhỏ trên đồ thị: nút ẩn / hiện cột Toolbox + Thuộc tính -->
+                            <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="4,2">
+                                <ToggleButton x:Name="ToolboxToggle" IsChecked="True" HorizontalAlignment="Left"
+                                              Checked="ToolboxToggle_Changed" Unchecked="ToolboxToggle_Changed"
+                                              ToolTip="Ẩn / hiện cột Toolbox và Thuộc tính bên trái">
+                                    <ToggleButton.Style>
+                                        <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+                                            <Setter Property="Content" Value="▶ Hiện Toolbox" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter Property="Content" Value="◀ Ẩn Toolbox" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ToggleButton.Style>
+                                </ToggleButton>
+                            </Border>
+                            <viewsGraph:GraphEditorView />
+                        </DockPanel>
                     </TabItem>
-                    <TabItem Header="Tự động"
+                    <TabItem x:Name="AutoTab" Header="Tự động"
                              ToolTip="Chạy tự động: trạng thái từng khuôn (nút Reset ở mỗi khuôn), log, ảnh vừa xử lý">
                         <viewsRun:AutoScreenView />
                     </TabItem>
@@ -334,8 +354,17 @@
 
             <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" />
 
-            <!-- Cột phải: ảnh gốc (trên) và ảnh đã xử lý (dưới) -->
+            <!-- Cột phải: ảnh gốc (trên) và ảnh đã xử lý (dưới). Đang ở tab Tự động thì ẩn, thay bằng log (khung bên dưới) -->
             <Grid Grid.Column="4">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, ElementName=AutoTab}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" MinHeight="120" />
                     <RowDefinition Height="4" />
@@ -355,6 +384,28 @@
                                        BrushMode="True" UndoEraseCommand="{Binding Roi.UndoSketchAreaCommand}"
                                        RedoEraseCommand="{Binding Roi.RedoSketchAreaCommand}" />
             </Grid>
+
+            <!-- Cột phải khi ở tab Tự động: log (cùng nội dung tab Output), tự cuộn xuống dòng mới nhất -->
+            <DockPanel Grid.Column="4" Background="{StaticResource VsPanelBrush}">
+                <DockPanel.Style>
+                    <Style TargetType="DockPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, ElementName=AutoTab}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DockPanel.Style>
+                <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="8,4">
+                    <TextBlock Text="Log" FontWeight="SemiBold" Foreground="{StaticResource VsTextBrush}" />
+                </Border>
+                <TextBox IsReadOnly="True" BorderThickness="0" Background="{StaticResource VsWindowBrush}"
+                         Foreground="{StaticResource VsTextBrush}" FontFamily="Consolas" AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         Text="{Binding Run.OutputText, Mode=OneWay}"
+                         TextChanged="OutputBox_TextChanged" />
+            </DockPanel>
         </Grid>
     </DockPanel>
 

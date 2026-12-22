@@ -155,6 +155,7 @@ namespace Communication.Fixtures
                 SlotState.Repair => "Repair",
                 SlotState.Fail => "Fail",
                 SlotState.Nan => "Nan",
+                SlotState.Error => "Error",
                 _ => null
             };
             if (key == null) return null;

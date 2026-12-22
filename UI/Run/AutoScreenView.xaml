@@ -7,7 +7,8 @@
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="1000">
     <!-- Màn Tự động. DataContext = MainViewModel (kế thừa từ cửa sổ chính).
-         Trái trên: các ô khuôn (Auto.Tiles). Trái dưới: log (Run.OutputText). Phải: ảnh vừa xử lý (Run.DebugDisplay). -->
+         Trái: các ô khuôn (Auto.Tiles). Phải: ảnh vừa xử lý (Run.DebugDisplay).
+         Log nằm ở cột phải của cửa sổ chính (MainWindow.xaml), hiện khi đang ở tab này. -->
     <Grid Background="{StaticResource VsWindowBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -43,16 +44,9 @@
                 <ColumnDefinition Width="*" MinWidth="250" />
             </Grid.ColumnDefinitions>
 
-            <!-- Cột trái: ô khuôn (trên) + log (dưới) -->
+            <!-- Cột trái: các ô khuôn, tự xuống dòng khi hết chỗ -->
             <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" MinHeight="120" />
-                    <RowDefinition Height="4" />
-                    <RowDefinition Height="200" MinHeight="60" />
-                </Grid.RowDefinitions>
-
-                <!-- Các ô khuôn: tự xuống dòng khi hết chỗ -->
-                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding Auto.Tiles}" Margin="4">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -120,15 +114,6 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-
-                <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" />
-
-                <!-- Log: cùng nội dung tab Output, tự cuộn xuống dòng mới nhất -->
-                <TextBox Grid.Row="2" IsReadOnly="True" BorderThickness="0" Background="{StaticResource VsWindowBrush}"
-                         Foreground="{StaticResource VsTextBrush}" FontFamily="Consolas" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         Text="{Binding Run.OutputText, Mode=OneWay}"
-                         TextChanged="Log_TextChanged" />
             </Grid>
 
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" />

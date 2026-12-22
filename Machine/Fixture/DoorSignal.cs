@@ -10,6 +10,8 @@
         /// <summary>Khuôn mở, trống: robot vào bỏ hàng (mã EMPTY, mặc định 1).</summary>
         Empty,
         /// <summary>Khuôn mở, đã test xong: robot vào gắp ra (mã kết quả từng slot: PASS / REPAIR / FAIL / NAN).</summary>
-        Results
+        Results,
+        /// <summary>Khuôn lỗi / mất kết nối (chế độ khuôn chồng, khuôn dưới): mã ERROR (mặc định 6). PLC phải coi là LỖI, KHÔNG được vào.</summary>
+        Fault
     }
 }

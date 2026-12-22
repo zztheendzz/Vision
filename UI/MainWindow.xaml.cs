@@ -29,6 +29,8 @@ namespace UI
         private AutoCalibrationWindow? _autoCalWindow;
         private RobotControlWindow? _robotWindow;
         private PlcMapWindow? _plcMapWindow;
+        // Bề rộng cột Toolbox trước khi ẩn (người dùng có thể đã kéo rộng / hẹp), để hiện lại đúng như cũ
+        private GridLength _leftWidth = new(240);
 
         public MainWindow()
         {
@@ -51,7 +53,56 @@ namespace UI
                 if (!_viewModel.ConfirmDiscardOrSave()) e.Cancel = true;
             };
 
+            // Dựng xong cửa sổ: ẩn / hiện cột Toolbox theo tab đang chọn
+            Loaded += (_, _) => UpdateLeftPanel();
+
             Closed += (_, _) => _viewModel.Dispose();   // ngắt thiết bị, giải phóng graph và tool
+        }
+
+        /// <summary>Đổi tab màn chính (Graph / Tự động / Debug) → ẩn / hiện cột Toolbox.</summary>
+        private void MainTabs_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            // Sự kiện này cũng nổi lên từ ComboBox / ListBox bên trong các tab: chỉ xử lý khi chính TabControl đổi tab
+            if (!ReferenceEquals(e.OriginalSource, MainTabs)) return;
+            UpdateLeftPanel();
+        }
+
+        /// <summary>Bấm nút "Ẩn / Hiện Toolbox" trong tab Graph.</summary>
+        private void ToolboxToggle_Changed(object sender, RoutedEventArgs e) => UpdateLeftPanel();
+
+        /// <summary>
+        /// Cột trái (Toolbox + Thuộc tính) chỉ hiện khi đang ở tab Graph VÀ nút Toolbox đang bật.
+        /// Thu cột về 0 (không chỉ ẩn nội dung) để màn giữa rộng ra; nhớ bề rộng cũ để hiện lại đúng.
+        /// </summary>
+        private void UpdateLeftPanel()
+        {
+            // Gọi sớm lúc đang dựng cửa sổ thì bỏ qua (Loaded sẽ gọi lại)
+            if (!IsLoaded || LeftCol == null || LeftSplitCol == null || LeftPanel == null || LeftSplitter == null
+                || GraphTab == null || ToolboxToggle == null) return;
+
+            bool show = GraphTab.IsSelected && ToolboxToggle.IsChecked == true;
+            bool shown = LeftPanel.Visibility == Visibility.Visible;
+            if (show == shown) return;
+
+            if (show)
+            {
+                // Hiện lại với bề rộng cũ
+                LeftCol.Width = _leftWidth;
+                LeftCol.MinWidth = 160;
+                LeftSplitCol.Width = new GridLength(4);
+                LeftPanel.Visibility = Visibility.Visible;
+                LeftSplitter.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                // Nhớ bề rộng hiện tại rồi thu cột về 0
+                _leftWidth = LeftCol.Width;
+                LeftCol.MinWidth = 0;
+                LeftCol.Width = new GridLength(0);
+                LeftSplitCol.Width = new GridLength(0);
+                LeftPanel.Visibility = Visibility.Collapsed;
+                LeftSplitter.Visibility = Visibility.Collapsed;
+            }
         }
 
         /// <summary>Mở cửa sổ cấu hình thiết bị. Đã mở rồi thì đưa lên phía trước, không mở thêm cửa sổ nữa.</summary>

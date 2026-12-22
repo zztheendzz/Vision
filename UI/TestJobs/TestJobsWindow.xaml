@@ -35,7 +35,6 @@
                     ToolTip="Đã kiểm tra xong, bỏ bản ghi của khuôn đang chọn" />
         </StackPanel>
 
-        <TextBlock Grid.Row="2" HorizontalAlignment="Right" x:Name="HintText" Foreground="#FFB74D" VerticalAlignment="Center" />
 
         <Grid Grid.Row="3">
             <Grid.RowDefinitions>
@@ -49,14 +48,11 @@
                     <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="40" />
                     <DataGridTextColumn Header="Mã" Binding="{Binding Code}" Width="*" />
                     <DataGridTextColumn Header="Quét lúc" Binding="{Binding At}" Width="80" />
-                    <DataGridTextColumn Header="Trạng thái" Binding="{Binding Status}" Width="160" />
                 </DataGrid.Columns>
             </DataGrid>
         </Grid>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0">
-            <Button Content="Xác nhận tất cả mã" Click="ConfirmAll_Click" Padding="10,3" Margin="0,0,8,0"
-                    ToolTip="Sau khi app tắt, mã trong hàng đợi chỉ được dùng khi bạn xác nhận" />
             <Button Content="Xóa mã đang chọn" Click="RemoveQueued_Click" Padding="10,3" />
         </StackPanel>
     </Grid>

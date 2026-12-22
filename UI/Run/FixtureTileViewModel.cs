@@ -63,6 +63,7 @@ namespace UI.Run
             {
                 DoorSignal.Empty => "PLC: trống, chờ bỏ hàng (EMPTY)",
                 DoorSignal.Results => "PLC: có kết quả, chờ gắp ra",
+                DoorSignal.Fault => "PLC: đã báo LỖI (mã ERROR)",
                 _ => "PLC: không được vào (0)",
             };
 

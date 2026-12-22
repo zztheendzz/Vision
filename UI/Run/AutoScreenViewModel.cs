@@ -43,7 +43,7 @@ namespace UI.Run
         [ObservableProperty] private string _toggleText = "";
         // true = đang chạy tự động (tô màu thanh trên)
         [ObservableProperty] private bool _isAutoRunning;
-        // Tóm tắt hàng đợi mã: "Hàng đợi: 3 mã (1 chưa xác nhận)"
+        // Tóm tắt hàng đợi mã: "Hàng đợi: 3 mã"
         [ObservableProperty] private string _queueText = "";
 
         /// <summary>Đọc lại khuôn, hàng đợi mã và trạng thái tự động.</summary>
@@ -70,9 +70,7 @@ namespace UI.Run
             foreach (var t in Tiles) t.Refresh(jobs, queue);
 
             // Hàng đợi mã
-            int total = queue.QueueSnapshot().Count;
-            int confirmed = queue.ConfirmedQueueCount();
-            QueueText = $"Hàng đợi: {total} mã" + (total > confirmed ? $" ({total - confirmed} chưa xác nhận)" : "");
+            QueueText = $"Hàng đợi: {queue.QueueSnapshot().Count} mã";
         }
     }
 }

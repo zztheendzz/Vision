@@ -62,6 +62,8 @@ namespace Vision.Tools.Locate
             public HShapeModel Model = null!;
             public DateTime Stamp;
             public Pose2D? Reference;
+            // Khoảng tỉ lệ của mẫu lúc học (mẫu thường = 1..1, mẫu có tỉ lệ = ScaleMin..ScaleMax)
+            public double ScaleMin = 1.0, ScaleMax = 1.0;
         }
 
         private readonly Dictionary<string, Loaded> _loaded = new(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +79,9 @@ namespace Vision.Tools.Locate
         {
             new PortDef("Pose",      typeof(Pose2D)),
             new PortDef("Reference", typeof(Pose2D)),
-            new PortDef("Score",     typeof(double))
+            new PortDef("Score",     typeof(double)),
+            // Tỉ lệ tìm được so với mẫu (1 = cùng cỡ). Mẫu không học tỉ lệ thì luôn = 1
+            new PortDef("Scale",     typeof(double))
         };
 
         // ROI chuẩn (vùng học mẫu) + tham số riêng của tool
@@ -104,6 +108,8 @@ namespace Vision.Tools.Locate
                              Description: "Độ chính xác dưới pixel khi tìm. LeastSquaresHigh: vị trí và góc ổn định hơn (nên dùng khi bù robot), chậm hơn chút. VeryHigh: chính xác nhất, chậm nhất. Không cần học mẫu lại"),
                 new ParamDef("OriginRow",    typeof(double), -1.0, Min: -1, Description: "Hàng (pixel, trên ảnh học) của điểm gốc mẫu = tâm thật của vật. -1 = để mặc định (trọng tâm vùng học = ROI trừ vùng xóa). Đặt cùng OriginColumn"),
                 new ParamDef("OriginColumn", typeof(double), -1.0, Min: -1, Description: "Cột (pixel, trên ảnh học) của điểm gốc mẫu. -1 = trọng tâm vùng học. Pose trả về chính là vị trí điểm gốc này"),
+                new ParamDef("ScaleMin",    typeof(double), 1.0, Min: 0.5, Max: 1.0, Description: "Tỉ lệ nhỏ nhất cần tìm, nhập từ 0.5 đến 1.0 (vật nhỏ hơn mẫu, vd 0.9 = nhỏ hơn 10%). ScaleMin = ScaleMax = 1 là không tìm tỉ lệ (như cũ). Đổi tham số này phải Học mẫu lại"),
+                new ParamDef("ScaleMax",    typeof(double), 1.0, Min: 1.0, Max: 2.0, Description: "Tỉ lệ lớn nhất cần tìm, nhập từ 1.0 đến 2.0 (vật to hơn mẫu, vd 1.1 = to hơn 10%). Vd 0.9 / 1.1 = tìm vật từ nhỏ hơn 10% đến to hơn 10%. Khoảng càng rộng tìm càng chậm. Đổi tham số này phải Học mẫu lại"),
                 new ParamDef("PreviewOnly", typeof(bool), false, Description: "Chỉ xem trước mẫu khi Học mẫu: tạo mẫu và vẽ viền nhưng KHÔNG ghi file. Nút 'Xem mẫu' tự bật tham số này")
             })
             .ToArray();
@@ -123,6 +129,9 @@ namespace Vision.Tools.Locate
                 errors.Add("ContrastLow phải lớn hơn 0 và không lớn hơn ContrastHigh (hoặc để cả hai bằng 0 cho tự động)");
             if (high <= 0 && low > 0)
                 errors.Add("Đã đặt ContrastLow thì phải đặt cả ContrastHigh");
+            var (sMin, sMax) = ScaleRange(p);
+            if (sMin > sMax)
+                errors.Add("ScaleMin không được lớn hơn ScaleMax");
         }
 
         // Mẫu được nạp lười trong Execute (xem ghi chú ở trên), nên Initialize không làm gì
@@ -192,10 +201,19 @@ namespace Vision.Tools.Locate
                 _ => "use_polarity"
             };
 
-            HShapeModel model = reduced.CreateShapeModel(
-                numLevels > 0 ? new HTuple(numLevels) : new HTuple("auto"),
-                startRad, extentRad, "auto", "auto", metric, contrast,
-                minContrast > 0 ? new HTuple(minContrast) : new HTuple("auto"));
+            // ScaleMin = ScaleMax = 1: mẫu thường (y như trước). Khác 1: mẫu có tỉ lệ (create_scaled_shape_model)
+            var (scaleMin, scaleMax) = ScaleRange(input);
+            bool scaled = IsScaled(scaleMin, scaleMax);
+            HShapeModel model = scaled
+                ? reduced.CreateScaledShapeModel(
+                    numLevels > 0 ? new HTuple(numLevels) : new HTuple("auto"),
+                    startRad, extentRad, "auto", scaleMin, scaleMax, "auto", "auto", metric, contrast,
+                    minContrast > 0 ? new HTuple(minContrast) : new HTuple("auto"))
+                : reduced.CreateShapeModel(
+                    numLevels > 0 ? new HTuple(numLevels) : new HTuple("auto"),
+                    startRad, extentRad, "auto", "auto", metric, contrast,
+                    minContrast > 0 ? new HTuple(minContrast) : new HTuple("auto"));
+            if (!scaled) scaleMin = scaleMax = 1.0;
 
             // Điểm gốc mẫu mặc định là TRỌNG TÂM vùng học. Người dùng có thể đặt lại về tâm thật của vật
             double originRow = input.Get<double>("OriginRow"), originCol = input.Get<double>("OriginColumn");
@@ -217,7 +235,7 @@ namespace Vision.Tools.Locate
             try
             {
                 // Tìm lại mẫu trên chính ảnh mẫu: lấy tư thế tham chiếu (tâm mẫu, góc ~0)
-                var found = FindOne(model, image, startRad, extentRad, 0.5, greediness, out score, SubPixelMode(input));
+                var found = FindOne(model, image, startRad, extentRad, 0.5, greediness, out score, out _, SubPixelMode(input), scaleMin, scaleMax);
                 if (found == null)
                 {
                     model.Dispose();
@@ -237,7 +255,8 @@ namespace Vision.Tools.Locate
                             $" Gốc mẫu (điểm Pose trả về) ở hàng {reference.Row:F1}, cột {reference.Column:F1}.{originNote}")
                         .Add("Pose", reference)
                         .Add("Reference", reference)
-                        .Add("Score", score);
+                        .Add("Score", score)
+                        .Add("Scale", 1.0);
                     preview.Values["Contours"] = contours.ToString();
                     if (context.NeedDisplay) AddTeachDisplay(preview, model, reference, input, region);
                     model.Dispose();
@@ -257,12 +276,14 @@ namespace Vision.Tools.Locate
 
             // Thay mẫu trong bộ nhớ bằng mẫu vừa học (chỉ mẫu của file này, các FOV khác giữ nguyên)
             Drop(path);
-            _loaded[path] = new Loaded { Model = model, Stamp = File.GetLastWriteTimeUtc(path), Reference = reference };
+            _loaded[path] = new Loaded { Model = model, Stamp = File.GetLastWriteTimeUtc(path), Reference = reference, ScaleMin = scaleMin, ScaleMax = scaleMax };
 
-            var result = VisionToolResult.Ok(context.Fov >= 0 ? $"Đã học mẫu FOV {context.Fov}, lưu vào {path}" : $"Đã học mẫu, lưu vào {path}")
+            string scaleNote = scaled ? $" (mẫu có tỉ lệ {scaleMin:F2}..{scaleMax:F2})" : "";
+            var result = VisionToolResult.Ok((context.Fov >= 0 ? $"Đã học mẫu FOV {context.Fov}, lưu vào {path}" : $"Đã học mẫu, lưu vào {path}") + scaleNote)
                 .Add("Pose", reference)
                 .Add("Reference", reference)
-                .Add("Score", score);
+                .Add("Score", score)
+                .Add("Scale", 1.0);
             result.Values["Reference"] = reference.ToString();
             if (context.NeedDisplay) AddTeachDisplay(result, model, reference, input, region);
             return result;
@@ -313,32 +334,51 @@ namespace Vision.Tools.Locate
                     searchImage = limited;
                 }
 
-                var pose = FindOne(loaded!.Model, searchImage, startRad, extentRad, minScore, greediness, out double score, SubPixelMode(input));
+                // Khoảng tỉ lệ khi tìm: mẫu thường luôn 1..1 (tìm y như trước); mẫu có tỉ lệ thì lấy tham số, kẹp trong khoảng lúc học
+                double sMin = 1.0, sMax = 1.0;
+                if (IsScaled(loaded!.ScaleMin, loaded.ScaleMax))
+                {
+                    var (pMin, pMax) = ScaleRange(input);
+                    sMin = Math.Clamp(pMin, loaded.ScaleMin, loaded.ScaleMax);
+                    sMax = Math.Clamp(pMax, sMin, loaded.ScaleMax);
+                    if (!IsScaled(pMin, pMax)) { sMin = loaded.ScaleMin; sMax = loaded.ScaleMax; }   // tham số về 1..1 nhưng mẫu có tỉ lệ: dùng khoảng của mẫu
+                }
+
+                var pose = FindOne(loaded.Model, searchImage, startRad, extentRad, minScore, greediness, out double score, out double scale,
+                                   SubPixelMode(input), sMin, sMax);
                 if (pose == null)
-                    return VisionToolResult.NoResult(DescribeMiss(loaded!.Model, searchImage, startRad, extentRad, greediness, minScore));
-                return BuildFound(loaded!, pose.Value, score, context, region);
+                    return VisionToolResult.NoResult(DescribeMiss(loaded.Model, searchImage, startRad, extentRad, greediness, minScore, sMin, sMax));
+                var found = BuildFound(loaded, pose.Value, score, scale, context, region);
+
+                // Tham số đòi tìm tỉ lệ nhưng file mẫu là mẫu thường: vẫn tìm như cũ, nhắc học lại
+                var (wantMin, wantMax) = ScaleRange(input);
+                if (IsScaled(wantMin, wantMax) && !IsScaled(loaded.ScaleMin, loaded.ScaleMax))
+                    found.Values["Scale note"] = "Mẫu đang dùng chưa học tỉ lệ: bấm Học mẫu lại để tìm theo ScaleMin..ScaleMax";
+                return found;
             }
             finally { limited?.Dispose(); }
         }
 
         /// <summary>Tạo kết quả "thấy vật": vị trí, vị trí chuẩn, điểm khớp và hình viền để vẽ.</summary>
-        private static VisionToolResult BuildFound(Loaded loaded, Pose2D poseValue, double score, ToolContext context, HRegion? searchRegion = null)
+        private static VisionToolResult BuildFound(Loaded loaded, Pose2D poseValue, double score, double scale, ToolContext context, HRegion? searchRegion = null)
         {
             var pose = (Pose2D?)poseValue;
 
-            var result = VisionToolResult.Ok($"Điểm {score:F2}, góc {pose.Value.AngleDeg:F2}°")
+            var result = VisionToolResult.Ok($"Điểm {score:F2}, góc {pose.Value.AngleDeg:F2}°" + (scale != 1.0 ? $", tỉ lệ {scale:F3}" : ""))
                 .Add("Pose", pose.Value)
-                .Add("Score", score);
+                .Add("Score", score)
+                .Add("Scale", scale);
             if (loaded.Reference is { } reference) result.Add("Reference", reference);
 
             result.Values["Row"] = pose.Value.Row.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             result.Values["Column"] = pose.Value.Column.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             result.Values["Angle"] = pose.Value.AngleDeg.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             result.Values["Score"] = score.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+            result.Values["Scale"] = scale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
 
             if (context.NeedDisplay)
             {
-                result.AddDisplay(ContourAt(loaded.Model, pose.Value));                  // viền mẫu (xanh lá)
+                result.AddDisplay(ContourAt(loaded.Model, pose.Value, scale));           // viền mẫu (xanh lá)
                 if (searchRegion != null && searchRegion.IsInitialized())
                     result.AddDisplay(searchRegion.CopyObj(1, -1));                      // Region nhận vào = vùng tìm (đỏ)
             }
@@ -363,11 +403,12 @@ namespace Vision.Tools.Locate
         /// Điểm gần ngưỡng thì chỉ cần hạ MinScore; không tìm được gì thì ảnh/ROI khác mẫu hoặc góc nằm ngoài khoảng tìm.
         /// </summary>
         private static string DescribeMiss(
-            HShapeModel model, HImage image, double startRad, double extentRad, double greediness, double minScore)
+            HShapeModel model, HImage image, double startRad, double extentRad, double greediness, double minScore,
+            double scaleMin = 1.0, double scaleMax = 1.0)
         {
             try
             {
-                var best = FindOne(model, image, startRad, extentRad, 0.1, greediness, out double bestScore);
+                var best = FindOne(model, image, startRad, extentRad, 0.1, greediness, out double bestScore, out _, "least_squares", scaleMin, scaleMax);
                 if (best != null)
                     return $"Không thấy vật: điểm cao nhất {bestScore:F2} (tại hàng {best.Value.Row:F0}, cột {best.Value.Column:F0}, " +
                            $"góc {best.Value.AngleDeg:F1}°) thấp hơn MinScore {minScore:F2}";
@@ -382,30 +423,72 @@ namespace Vision.Tools.Locate
 
         /// <summary>Tìm một kết quả tốt nhất. null nếu không có kết quả nào đạt điểm tối thiểu.</summary>
         /// <param name="subPixel">Giá trị subpixel của Halcon (xem SubPixelMode); chẩn đoán thì để mặc định.</param>
+        /// <param name="scaleMin">Khoảng tỉ lệ: 1..1 = tìm như mẫu thường (find_shape_model, y như trước);
+        /// khác 1 = find_scaled_shape_model (mẫu phải học bằng create_scaled_shape_model).</param>
         private static Pose2D? FindOne(
             HShapeModel model, HImage image, double startRad, double extentRad,
-            double minScore, double greediness, out double score, string subPixel = "least_squares")
+            double minScore, double greediness, out double score, out double scale, string subPixel = "least_squares",
+            double scaleMin = 1.0, double scaleMax = 1.0)
         {
-            model.FindShapeModel(image, startRad, extentRad, minScore, 1, 0.5, subPixel, 0, greediness,
-                out HTuple rows, out HTuple cols, out HTuple angles, out HTuple scores);
+            HTuple rows, cols, angles, scores, scales;
+            if (IsScaled(scaleMin, scaleMax))
+            {
+                model.FindScaledShapeModel(image, startRad, extentRad, scaleMin, scaleMax, minScore, 1, 0.5, subPixel, 0, greediness,
+                    out rows, out cols, out angles, out scales, out scores);
+            }
+            else
+            {
+                model.FindShapeModel(image, startRad, extentRad, minScore, 1, 0.5, subPixel, 0, greediness,
+                    out rows, out cols, out angles, out scores);
+                scales = new HTuple();
+            }
 
             if (rows.Length == 0)
             {
                 score = 0;
+                scale = 1.0;
                 return null;
             }
 
             score = scores[0].D;
+            scale = scales.Length > 0 ? scales[0].D : 1.0;
             return new Pose2D(rows[0].D, cols[0].D, Pose2D.NormalizeAngle(angles[0].D * 180.0 / Math.PI));
         }
 
         /// <summary>Đường viền mẫu đặt đúng tại tư thế tìm được, để vẽ chồng lên ảnh. Người gọi giao cho result.</summary>
-        private static HObject ContourAt(HShapeModel model, Pose2D pose)
+        private static HObject ContourAt(HShapeModel model, Pose2D pose, double scale = 1.0)
         {
             using var contours = model.GetShapeModelContours(1);       // tọa độ quanh gốc (0, 0), góc 0
             var transform = new HHomMat2D();
             transform.VectorAngleToRigid(0.0, 0.0, 0.0, pose.Row, pose.Column, pose.AngleDeg * Math.PI / 180.0);
+            // Có tỉ lệ: phóng / thu viền quanh gốc (0, 0) trước khi xoay + dời
+            if (scale != 1.0) transform = transform.HomMat2dScaleLocal(scale, scale);
             return transform.AffineTransContourXld(contours);
+        }
+
+        // ================= TỈ LỆ (SCALED MODEL) =================
+
+        /// <summary>ScaleMin / ScaleMax của node. Recipe cũ chưa có hai tham số này thì 1..1 (không tìm tỉ lệ).</summary>
+        private static (double Min, double Max) ScaleRange(VisionToolInput input)
+        {
+            double min = input.Has("ScaleMin") ? input.Get<double>("ScaleMin") : 1.0;
+            double max = input.Has("ScaleMax") ? input.Get<double>("ScaleMax") : 1.0;
+            return (min, max);
+        }
+
+        /// <summary>Khoảng tỉ lệ khác 1..1 thì là mẫu / tìm có tỉ lệ.</summary>
+        private static bool IsScaled(double min, double max) => Math.Abs(min - 1.0) > 1e-6 || Math.Abs(max - 1.0) > 1e-6;
+
+        /// <summary>Đọc khoảng tỉ lệ đã lưu trong file mẫu (mẫu thường trả 1..1). Đọc lỗi thì coi như mẫu thường.</summary>
+        private static (double Min, double Max) ModelScaleRange(HShapeModel model)
+        {
+            try
+            {
+                HOperatorSet.GetShapeModelParams(model, out _, out _, out _, out _,
+                    out HTuple scaleMin, out HTuple scaleMax, out _, out _, out _);
+                return (scaleMin.D, scaleMax.D);
+            }
+            catch (HalconException) { return (1.0, 1.0); }
         }
 
         // ================= NẠP / LƯU MẪU =================
@@ -433,6 +516,7 @@ namespace Vision.Tools.Locate
             try
             {
                 loaded = new Loaded { Model = new HShapeModel(path), Stamp = stamp, Reference = ReadReference(path) };
+                (loaded.ScaleMin, loaded.ScaleMax) = ModelScaleRange(loaded.Model);     // mẫu cũ (học thường) = 1..1
             }
             catch (HalconException ex)
             {

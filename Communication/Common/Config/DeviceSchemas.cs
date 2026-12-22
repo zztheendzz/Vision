@@ -88,11 +88,8 @@ namespace Communication.Common.Config
         /// <summary>Tạo ô nhập số nguyên có giới hạn nhỏ nhất / lớn nhất.</summary>
         private static FieldDef Int(string key, string label, int def, double min, double max, string section = "", string hint = "")
             => new(key, label, FieldKind.Integer, def.ToString(), section, Min: min, Max: max, Hint: hint);
-        /// <summary>Các lệnh gửi khuôn test: khóa, tên hiển thị, mẫu gửi, mẫu trả lời 1 (OK/YES/OPENED), mẫu trả lời 2 (ERROR/NO/CLOSED).</summary>
-        public const string OpenModeStacked = "Khuôn chồng: mở trên HOẶC dưới";
-        public const string OpenModeSides = "2 bên A/B: mỗi bên chỉ 1 khuôn mở";
-        public const string OpenModeSingle = "Toàn hệ thống chỉ 1 khuôn mở";
 
+        /// <summary>Các lệnh gửi khuôn test: khóa, tên hiển thị, mẫu gửi, mẫu trả lời 1 (OK/YES/OPENED), mẫu trả lời 2 (ERROR/NO/CLOSED).</summary>
         public static readonly (string Key, string Title, string Send, string Ok, string Err)[] FixtureCommands =
         {
             ("Open",        "OPEN – mở khuôn",           "OPEN_{SS}",        "OPEN_{SS}_OK",  "OPEN_{SS}_ERROR"),
@@ -115,7 +112,7 @@ namespace Communication.Common.Config
             ("Repair", "REPAIR", "R_{SS}_{NN}", 3),
             ("Fail",   "FAIL",   "F_{SS}_{NN}", 4),
             ("Nan",    "NAN",    "I_{SS}_{NN}", 5),
-            ("Error",  "ERROR",  "E_{SS}_{NN}", null),
+            ("Error",  "ERROR",  "E_{SS}_{NN}", 6),   // mã 6: báo PLC khuôn lỗi / mất kết nối (chế độ khuôn chồng). PLC phải coi là lỗi, KHÔNG vào
         };
 
         /// <summary>
@@ -303,15 +300,13 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                          "Bật: đóng khuôn xong thì gửi START:mã như bình thường. Tắt (để thử): vẫn đóng khuôn và gắn mã nhưng không gửi START; mã coi như xong ngay để khuôn được mở cho robot gắp ra."),
                     Bool("Interlock", "Khóa an toàn khi chạy tự động", true, "Chung",
                          "Chỉ áp dụng khi chạy tự động, bấm tay không bị chặn. Đóng chỉ khi có hàng; mở không khi đang test (BUSY); khuôn nằm trên không mở khi khuôn dưới đang mở. Tắt khi chỉ mô phỏng."),
-                    Choice("OpenMode", "Chế độ đóng/mở khuôn", OpenModeStacked,
-                           new[] { OpenModeStacked, OpenModeSides, OpenModeSingle }, "Chế độ đóng/mở"),
-                    Addr("Hs.PlacedBit", "Bit robot bỏ hàng vào khuôn (→ hạ bit, kiểm có hàng M1001, đóng khuôn, START)", "M740", "Bắt tay robot"),
-                    Addr("Hs.FixtureReg", "Thanh ghi số khuôn robot vừa bỏ hàng vào (SS)", "D642", "Bắt tay robot"),
+                    Addr("Hs.PlacedBit", "Bit robot vừa BỎ HÀNG vào khuôn (app hạ) → đọc số khuôn, kiểm có hàng M1001, đóng, START", "M739", "Bắt tay robot"),
+                    Addr("Hs.PickedBit", "Bit robot vừa GẮP HÀNG RA khỏi khuôn (app hạ) → đọc số khuôn, đóng khuôn đó", "M740", "Bắt tay robot"),
+                    Addr("Hs.HoldingBit", "Bit robot ĐANG CẦM HÀNG (robot hạ) → app mở 1 khuôn trống, ưu tiên khuôn dưới", "M741", "Bắt tay robot"),
+                    Addr("Hs.FixtureReg", "Thanh ghi số khuôn robot vừa bỏ hàng vào / gắp hàng ra (SS)", "D642", "Bắt tay robot"),
                     Int("Hs.CloseDelayMs", "Trễ trước khi ĐÓNG (ms)", 0, 0, 600000, "Bắt tay robot",
                         "Từ lúc thấy bit 'robot bỏ hàng vào' = 1 (đã hạ bit) đến lúc kiểm tra có hàng và gửi lệnh đóng."),
                     Int("Hs.PollMs", "Chu kỳ đọc bit (ms)", 50, 10, 1000, "Bắt tay robot"),
-                    new FieldDef("Hs.NoMoreBit", "Bit không bỏ hàng nữa (PLC báo, app chỉ đọc)", FieldKind.Address, "", "Bắt tay robot",
-                        Hint: "Để trống = không dùng. Bit = 1: robot gắp hàng ra xong thì app đóng khuôn luôn (sau 'Trễ trước khi ĐÓNG'), không mở khuôn trống chờ hàng. Bit = 0: chạy như cũ."),
                 }.Concat(FixtureProtocolFields()).ToArray(),
                 DeviceFields = new[]
                 {
@@ -323,9 +318,6 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                     Int("Slots", "Số slot", 1, 1, 64, "Kết nối"),
                     Int("BelowNo", "Khuôn nằm ngay dưới (SS)", 0, 0, 99, "Kết nối",
                         "Số khuôn nằm ngay bên dưới khuôn này, 0 = không có. Khuôn dưới đang mở thì khuôn này bị cấm mở (tránh va chạm robot)."),
-                    Choice("Side", "Bên (A / B)", "A", new[] { "A", "B" }, "Kết nối"),
-                    Int("TestTimeoutS", "Timeout test (giây)", 100, 1, 36000, "Thời gian"),
-                    Int("CloseToOpenMs", "Nghỉ Đóng→Mở (ms)", 2000, 0, 600000, "Thời gian"),
                     new FieldDef("HasSampleBit", "Bit có hàng (PLC báo, app chỉ đọc)", FieldKind.Address, "M1001", "Bit / thanh ghi PLC",
                         Hint: "PLC báo slot có hàng (1) / trống (0); app CHỈ ĐỌC. Robot gắp ra: bit về 0. Khác với CHECKSENSOR của khuôn thì lấy theo bit này. Một địa chỉ: các slot lấy liên tiếp; hoặc liệt kê từng slot, cách dấu phẩy."),
                     Bool("CloseOnly", "Chỉ đóng/không gửi SN", false, "Kết nối"),
@@ -361,6 +353,8 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
             [DeviceType.PLC] = new[] { "StartBit", "StopBit", "ResetBit", "ManualBit", "ResetErrorBit", "ErrorBit",
                                        "PickOnlyBit", "GDecodeReg", "CameraTrigger", "RunBit" },
             [DeviceType.PC] = new[] { "ErrorBit" },
+            // Khuôn: 2 ô thời gian không logic nào đọc (đã bỏ khỏi giao diện)
+            [DeviceType.Fixture] = new[] { "TestTimeoutS", "CloseToOpenMs", "Side" },
         };
 
         /// <summary>Lấy bảng định nghĩa ô cấu hình của một loại thiết bị.</summary>

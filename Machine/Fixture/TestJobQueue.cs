@@ -29,10 +29,6 @@ namespace Machine.Fixture
         public string Code { get; set; } = "";
         // Lúc vào hàng đợi
         public DateTime At { get; set; } = DateTime.Now;
-
-        /// <summary>false: mã đọc từ file sau lần tắt app, chờ người dùng xác nhận mới được gắn vào khuôn.</summary>
-        // Đã được người dùng xác nhận chưa (sau khi mở lại app, mã cũ phải xác nhận lại mới được dùng)
-        public bool Confirmed { get; set; } = true;
     }
 
     public sealed class FixtureJob
@@ -135,7 +131,7 @@ namespace Machine.Fixture
         public IReadOnlyList<QueuedCode> QueueSnapshot()
         {
             // Bản sao hàng đợi (an toàn khi đọc từ luồng khác)
-            lock (_lock) return _queue.Select(q => new QueuedCode { Code = q.Code, At = q.At, Confirmed = q.Confirmed }).ToList();
+            lock (_lock) return _queue.Select(q => new QueuedCode { Code = q.Code, At = q.At }).ToList();
         }
 
         /// <summary>Bản sao danh sách việc test đang chạy ở từng khuôn, sắp theo số khuôn.</summary>
@@ -153,10 +149,6 @@ namespace Machine.Fixture
                     Note = j.Note
                 }).ToList();
         }
-
-        /// <summary>Có mã đọc từ file đang chờ xác nhận không.</summary>
-        // Còn mã chưa xác nhận không
-        public bool HasUnconfirmed { get { lock (_lock) return _queue.Any(q => !q.Confirmed); } }
 
         // ---------- Mã từ vision ----------
 
@@ -180,14 +172,6 @@ namespace Machine.Fixture
             }
             Log($"Vision quét mã {code}: vào hàng đợi");
             if (duplicate != null) _log("CẢNH BÁO", $"Mã {code} bị TRÙNG ({duplicate}): vẫn đưa vào hàng đợi");
-            Changed?.Invoke();
-        }
-
-        /// <summary>Xác nhận mọi mã đang chờ (cho phép đưa vào khuôn) rồi lưu file.</summary>
-        public void ConfirmAll()
-        {
-            // Xác nhận mọi mã trong hàng đợi (cho phép dùng) rồi lưu
-            lock (_lock) { foreach (var q in _queue) q.Confirmed = true; Save(); }
             Changed?.Invoke();
         }
 
@@ -246,13 +230,11 @@ namespace Machine.Fixture
                 // Mã cũ đã xong → xóa đi
                 if (old != null) _jobs.Remove(old);
 
-                // Lấy mã ĐẦU TIÊN đã xác nhận trong hàng đợi
-                var next = _queue.FirstOrDefault(q => q.Confirmed);
+                // Lấy mã ĐẦU TIÊN trong hàng đợi (mã quét sớm nhất chưa gắn)
+                var next = _queue.FirstOrDefault();
                 // Không có mã → báo lỗi (khuôn vẫn đóng, không START)
                 if (next == null)
-                    return _queue.Count > 0
-                        ? $"Khuôn {fixtureNo:00} đã đóng nhưng các mã trong hàng đợi chưa được xác nhận (mở cửa sổ 'Mã test')"
-                        : $"Khuôn {fixtureNo:00} đã đóng nhưng không có mã quét nào đang chờ";
+                    return $"Khuôn {fixtureNo:00} đã đóng nhưng không có mã quét nào đang chờ";
                 // Lấy mã ra khỏi hàng đợi
                 _queue.Remove(next);
 
@@ -405,25 +387,11 @@ namespace Machine.Fixture
             lock (_lock) return _needPickOut.Contains(fixtureNo);
         }
 
-        /// <summary>Bước của mã đang gắn với khuôn, hoặc null nếu khuôn không có mã.</summary>
-        public JobStep? StepOf(int fixtureNo)
-        {
-            // Bước hiện tại của mã ở khuôn này (null = không có mã)
-            lock (_lock) return _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo)?.Step;
-        }
-
         /// <summary>Khuôn đang có mã (đang test hoặc chờ kiểm tra), không phải khuôn trống.</summary>
         public bool HasJob(int fixtureNo)
         {
             // Khuôn này có đang giữ mã không
             lock (_lock) return _jobs.Any(j => j.FixtureNo == fixtureNo);
-        }
-
-        /// <summary>Số mã đã xác nhận đang chờ trong hàng đợi (mỗi mã cần một khuôn trống để robot bỏ vào).</summary>
-        public int ConfirmedQueueCount()
-        {
-            // Số mã đã xác nhận trong hàng đợi (dùng để tính cần mở bao nhiêu khuôn trống)
-            lock (_lock) return _queue.Count(q => q.Confirmed);
         }
 
         /// <summary>Mã của khuôn đang ở bước "cần kiểm tra" (ERROR, không trả lời STATE, không rõ START...): lý do; null nếu không.</summary>
@@ -505,13 +473,10 @@ namespace Machine.Fixture
                 var file = JsonSerializer.Deserialize<JobFile>(File.ReadAllText(_path), Options);
                 if (file == null) return;
                 _queue = file.Queue;
-                // Mã cũ trong hàng đợi: bỏ xác nhận, người dùng phải xác nhận lại
-                foreach (var q in _queue) q.Confirmed = false;           // sau lần tắt app: chờ người dùng xác nhận
                 _jobs = file.Jobs;
                 // Mã đã xong từ lần trước → vẫn cần mở cho robot gắp ra
                 foreach (var j in _jobs.Where(j => j.Step == JobStep.Done)) _needPickOut.Add(j.FixtureNo);      // đã xong mà chưa gắp ra
 
-                // Bước Closed còn lại từ lần trước: không biết START đã đi chưa
                 // Mã đang ở bước Closed (đã đóng, chưa rõ đã START chưa) → NeedsCheck
                 foreach (var j in _jobs.Where(j => j.Step == JobStep.Closed))
                 {

@@ -39,7 +39,7 @@ namespace UI.TestJobs
             public int FixtureNo { get; init; }
         }
 
-        private sealed record QueueRow(int Index, string Code, string At, string Status);
+        private sealed record QueueRow(int Index, string Code, string At);
 
         public TestJobsWindow(TestJobQueue jobs)
         {
@@ -62,9 +62,7 @@ namespace UI.TestJobs
 
             int i = 0;
             QueueGrid.ItemsSource = _jobs.QueueSnapshot().Select(q => new QueueRow(
-                ++i, q.Code, q.At.ToString("HH:mm:ss"), q.Confirmed ? "Sẵn sàng" : "Chờ xác nhận (đọc từ file)")).ToList();
-
-            HintText.Text = _jobs.HasUnconfirmed ? "Có mã chờ xác nhận: chưa gắn được vào khuôn" : "";
+                ++i, q.Code, q.At.ToString("HH:mm:ss"))).ToList();
         }
 
         private static string StepText(JobStep s) => s switch
@@ -85,8 +83,6 @@ namespace UI.TestJobs
         {
             if (JobsGrid.SelectedItem is JobRow row) _jobs.ClearJob(row.FixtureNo);
         }
-
-        private void ConfirmAll_Click(object sender, RoutedEventArgs e) => _jobs.ConfirmAll();
 
         private void RemoveQueued_Click(object sender, RoutedEventArgs e)
         {

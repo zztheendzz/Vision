@@ -1,4 +1,4 @@
-using Communication.Common;
+﻿using Communication.Common;
 using Communication.Common.Config;
 using Communication.Common.Transport;
 using Communication.Fixtures;
@@ -80,22 +80,7 @@ namespace Machine.Fixture
         // Số khuôn nằm NGAY DƯỚI khuôn này (ô 'Dưới'), 0 = không có
         public int BelowNo => Config.GetInt("BelowNo", 0);
 
-        /// <summary>Bên A hoặc B của khuôn này (chế độ 2 bên).</summary>
-        // Bên của khuôn (A / B) cho chế độ 2 bên
-        public string Side => Config.GetString("Side").Trim().ToUpperInvariant() == "B" ? "B" : "A";
-
         /// <summary>Khuôn có cảm biến báo có hàng không. Không có thì dùng bit 'robot đặt xong' thay cho CHECKSENSOR.</summary>
-
-        /// <summary>Chế độ đóng/mở đang chọn (1 trong 3, chung cho mọi khuôn).</summary>
-        public string OpenMode
-        {
-            get
-            {
-                // Chế độ mở (ô chung): khuôn chồng / 2 bên / 1 khuôn; giá trị lạ thì coi là khuôn chồng
-                string m = _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "OpenMode");
-                return m == DeviceSchemas.OpenModeSides || m == DeviceSchemas.OpenModeSingle ? m : DeviceSchemas.OpenModeStacked;
-            }
-        }
 
         // Khóa an toàn có bật không (ô chung 'Interlock', mặc định bật)
         public bool InterlockOn => _catalog.GetGroupValueOrDefault(DeviceType.Fixture, "Interlock") != "false";
@@ -305,8 +290,7 @@ namespace Machine.Fixture
             // Khuôn đang bận lệnh khác
             if (Busy)
             {
-                // Bấm tay: bỏ qua khi đang bận. Chạy tự động: chờ lệnh khác / RESET xong rồi làm tiếp.
-                // Bấm tay: bỏ qua. Tự động: chờ rảnh; chờ quá lâu thì bỏ
+                // Bấm tay: bỏ qua khi đang bận. Chạy tự động: chờ lệnh khác / RESET xong rồi làm tiếp (chờ quá lâu thì bỏ).
                 if (!automatic || !await WaitIdleAsync())
                 {
                     if (automatic) SetMessage($"Khuôn bận quá lâu, chưa chạy được lệnh {command}");
@@ -526,21 +510,10 @@ namespace Machine.Fixture
             var fromListener = _startReply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                // Gửi lệnh và chờ trả lời trên kết nối lệnh
-                var request = transport.RequestAsync(text, timeoutMs);
-                string reply;
-                // Cổng nhận trả lời trước → dùng trả lời đó, bỏ yêu cầu kia
-                if (await Task.WhenAny(request, fromListener.Task) == fromListener.Task)
-                {
-                    _ = request.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                    reply = fromListener.Task.Result;
-                }
-                else
-                {
-                    // Không thì lấy trả lời trên kết nối lệnh
-                    reply = await request;
-                    Log("NHẬN", reply + (tcp != null ? RawTrace.Visible(tcp.RxTerminator) : ""));
-                }
+                // Gửi lệnh, chờ trả lời trên kết nối lệnh HOẶC cổng nhận (cổng nhận trước thì hủy yêu cầu kia, nhả khóa kết nối)
+                var (reply, viaListener) = await RequestOrListenerAsync(ct => transport.RequestAsync(text, timeoutMs, ct), fromListener.Task);
+                // Trả lời trên kết nối lệnh thì ghi log ở đây (trả lời về cổng nhận đã được ghi log ở cổng nhận)
+                if (!viaListener) Log("NHẬN", reply + (tcp != null ? RawTrace.Visible(tcp.RxTerminator) : ""));
 
                 // Đọc trả lời: _OK → null (thành công), _ERROR hoặc lạ → trả lỗi
                 string u = reply.Trim().ToUpperInvariant();
@@ -564,6 +537,30 @@ namespace Machine.Fixture
             }
         }
 
+        /// <summary>
+        /// Gửi lệnh rồi chờ trả lời ở HAI nơi: kết nối lệnh (request) và cổng nhận (listener) - cái nào đến trước thì dùng.
+        /// Cổng nhận đến trước → HỦY yêu cầu trên kết nối lệnh để nhả khóa kết nối ngay
+        /// (trước đây yêu cầu đó vẫn giữ khóa tới hết 'Chờ trả lời từ khuôn', lệnh sau của khuôn này phải chờ → gửi chậm).
+        /// Trả về (dòng trả lời, true nếu đến từ cổng nhận). Kết nối lệnh hết giờ / lỗi thì ném lỗi như RequestAsync.
+        /// </summary>
+        private static async Task<(string Reply, bool ViaListener)> RequestOrListenerAsync(
+            Func<CancellationToken, Task<string>> request, Task<string> listener)
+        {
+            // Nguồn hủy cho yêu cầu trên kết nối lệnh
+            var cancel = new CancellationTokenSource();
+            var onCommand = request(cancel.Token);
+            if (await Task.WhenAny(onCommand, listener).ConfigureAwait(true) == listener)
+            {
+                // Cổng nhận trả lời trước: hủy yêu cầu kia (nhả khóa), nuốt lỗi / hủy của nó, giải phóng nguồn hủy khi nó xong hẳn
+                cancel.Cancel();
+                _ = onCommand.ContinueWith(t => { _ = t.Exception; cancel.Dispose(); }, TaskScheduler.Default);
+                return (listener.Result, true);
+            }
+            cancel.Dispose();
+            // Kết nối lệnh trả lời trước (hoặc hết giờ / lỗi: ném ra cho người gọi)
+            return (await onCommand.ConfigureAwait(true), false);
+        }
+
         /// <summary>Gửi một lệnh tới khuôn, chờ trả lời và áp kết quả (mở / đóng / trạng thái...). Hết thời gian thì báo lỗi.</summary>
         private async Task SendCommandAsync(ITransport transport, FixtureCommand command, int timeoutMs = 0)
         {
@@ -583,20 +580,16 @@ namespace Machine.Fixture
             var fromListener = _replyFromListener = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                // CLOSE: khuôn trả CLOSE_xx_OK / _ERROR lúc kết thúc \r, lúc \n, lúc \r\n → nhận cả ba
-                // Gửi lệnh: CLOSE nhận mọi kiểu xuống dòng, lệnh khác theo ký tự kết thúc cấu hình
-                var request = command == FixtureCommand.Close && tcp != null
-                    ? tcp.RequestAnyLineEndAsync(text, timeoutMs)
-                    : transport.RequestAsync(text, timeoutMs);
-                // Trả lời về cổng nhận trước → đã được áp ở TryApplyReply, thoát
-                if (await Task.WhenAny(request, fromListener.Task) == fromListener.Task)
-                {
-                    _ = request.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // yêu cầu bỏ dở, nuốt lỗi quá hạn
-                    return;                                          // dòng trả lời đã được ghi nhật ký và áp dụng ở cổng nhận
-                }
+                // Gửi lệnh: CLOSE nhận mọi kiểu xuống dòng (khuôn trả lúc \r, lúc \n, lúc \r\n), lệnh khác theo ký tự kết thúc cấu hình
+                var (reply, viaListener) = await RequestOrListenerAsync(
+                    ct => command == FixtureCommand.Close && tcp != null
+                        ? tcp.RequestAnyLineEndAsync(text, timeoutMs, ct)
+                        : transport.RequestAsync(text, timeoutMs, ct),
+                    fromListener.Task);
+                // Trả lời về cổng nhận trước → đã được áp ở TryApplyReply (và ghi log ở cổng nhận), thoát
+                if (viaListener) return;
 
                 // Trả lời trên kết nối lệnh → ghi log và áp vào trạng thái
-                string reply = await request;
                 Log("NHẬN", reply + (tcp != null ? RawTrace.Visible(tcp.RxTerminator) : ""));
                 ApplyReply(command, reply, ss, protocol);
             }
@@ -617,8 +610,7 @@ namespace Machine.Fixture
         /// </summary>
         public bool TryApplyReply(string line)
         {
-            // Trả lời START về cổng nhận: START_OK / START_ERROR
-            // Đang chờ START mà dòng là trả lời START → giao cho SendStartAsync
+            // Đang chờ START mà dòng là trả lời START (START_OK / START_ERROR về cổng nhận) → giao cho SendStartAsync
             if (_startReply != null && IsStartReply(line))
             {
                 _startReply.TrySetResult(line);
@@ -650,31 +642,6 @@ namespace Machine.Fixture
             return false;
         }
 
-        /// <summary>
-        /// Gửi CHECKSENSOR rồi cho biết khuôn còn hàng không (chỉ khuôn có cảm biến). Trả về (true/false, null) nếu biết,
-        /// hoặc (null, lý do) nếu không kiểm được.
-        /// </summary>
-        public async Task<(bool? HasGoods, string? Error)> CheckGoodsAsync()
-        {
-            // Chưa nối → chưa biết có hàng
-            if (Transport is not { } transport) return (null, "chưa kết nối khuôn này");
-            // Chờ khuôn rảnh; bận quá lâu → chưa biết
-            if (!await WaitIdleAsync()) return (null, "khuôn đang bận lệnh khác");
-
-            // Xóa kết quả cũ trước khi hỏi
-            foreach (var slot in _slots) slot.HasSample = null;          // xóa kết quả cũ để biết có trả lời mới không
-            SetBusy(true);
-            // Gửi CHECKSENSOR (cảm biến của khuôn)
-            try { await SendCommandAsync(transport, FixtureCommand.CheckSensor); }
-            catch (Exception ex) { Log("LỖI", ex.Message); return (null, ex.Message); }
-            finally { SetBusy(false); }
-
-            // Không slot nào có kết quả → khuôn không trả lời đúng mẫu
-            if (_slots.All(x => x.HasSample == null)) return (null, "khuôn không trả lời CHECKSENSOR đúng mẫu");
-            // Có ít nhất 1 slot có hàng → true
-            return (_slots.Any(x => x.HasSample == true), null);
-        }
-
         // ---------- Khóa an toàn ----------
 
         /// <summary>Khuôn đang mở (hoặc chưa rõ) và mở được theo khóa an toàn lúc này; trả về lý do nếu không.</summary>
@@ -682,9 +649,9 @@ namespace Machine.Fixture
         public string? WhyCannotOpen() => IsOpen == true ? "đã mở" : OpenBlockReason();
 
         /// <summary>Lý do khuôn này chưa được mở theo khóa an toàn (khuôn trên/dưới, chế độ mở); null là được mở.</summary>
-        private string? OpenBlockReason(bool ignoreBelow = false)
+        private string? OpenBlockReason()
             // Hỏi FixtureInterlock, kèm lý do từ hàng đợi mã
-            => FixtureInterlock.OpenBlockReason(this, AllFixtures(), _jobBlockReason(FixtureNo), ignoreBelow);
+            => FixtureInterlock.OpenBlockReason(this, AllFixtures(), _jobBlockReason(FixtureNo));
 
         /// <summary>Kiểm tra khóa an toàn trước khi gửi lệnh (mở, đóng, START...). Trả lý do bị chặn, hoặc null nếu được gửi.</summary>
         private async Task<string?> CheckInterlockAsync(ITransport transport, FixtureCommand command)
@@ -703,18 +670,17 @@ namespace Machine.Fixture
 
                 case FixtureCommand.OpenAll:
                     {
-                        // OPEN ALL chỉ dùng ở chế độ khuôn chồng
-                        if (OpenMode != DeviceSchemas.OpenModeStacked)
-                            return "OPEN ALL không dùng được ở chế độ này (mỗi bên / toàn hệ thống chỉ mở 1 khuôn)";
                         var all = AllFixtures();
-                        // Xét từng khuôn chưa mở: mở được không, và không được mở cùng lúc với khuôn dưới nó
+                        // Có cặp khuôn trên / dưới (cả hai đang bật) → không OPEN ALL: mở cùng lúc sẽ va chạm robot
+                        var stacked = all.FirstOrDefault(d => d.BelowNo > 0 && all.Any(x => x != d && x.FixtureNo == d.BelowNo));
+                        if (stacked != null)
+                            return $"OPEN ALL mở cùng lúc {stacked.Name} và khuôn dưới nó (khuôn {stacked.BelowNo:00}), sẽ va chạm robot; mở từng khuôn, khuôn dưới đóng trước";
+                        // Xét từng khuôn chưa mở theo luật mở
                         foreach (var d in all)
                         {
                             if (d.IsOpen == true) continue;
-                            string? r = d.OpenBlockReason(ignoreBelow: true);
+                            string? r = d.OpenBlockReason();
                             if (r != null) return r;
-                            if (d.BelowNo > 0 && all.Any(x => x != d && x.FixtureNo == d.BelowNo))
-                                return $"OPEN ALL mở cùng lúc {d.Name} và khuôn dưới nó (khuôn {d.BelowNo:00}), sẽ va chạm robot; mở từng khuôn, khuôn dưới đóng trước";
                         }
                         return null;
                     }
@@ -837,7 +803,6 @@ namespace Machine.Fixture
                 if (_askSeen.Count >= _slots.Count) _askDone?.TrySetResult(true);
             }
 
-            // Khuôn không tự mở / đóng: đang test (BUSY) thì chắc chắn đang ĐÓNG
             // Slot đang test (BUSY) → khuôn chắc chắn đang đóng; báo PLC 'không được vào' nếu chưa
             if (state == SlotState.Busy)
             {
@@ -872,11 +837,14 @@ namespace Machine.Fixture
                 int closed = protocol.PlcCode(SlotState.Busy) ?? 0;
                 int empty = protocol.PlcCode(SlotState.Empty) ?? 1;
                 int nan = protocol.PlcCode(SlotState.Nan) ?? 5;
+                // Mã báo khuôn lỗi / mất kết nối (ô 'ERROR – mã gửi PLC', mặc định 6)
+                int fault = protocol.PlcCode(SlotState.Error) ?? 6;
 
                 // Mã ghi cho từng slot theo tín hiệu cửa: Empty → 1; Results → mã kết quả slot (2–5, lạ thì NAN); Closed → 0
                 int CodeOf(FixtureSlot slot) => door switch
                 {
                     DoorSignal.Empty => empty,
+                    DoorSignal.Fault => fault,
                     DoorSignal.Results => slot.State is SlotState.Pass or SlotState.Repair or SlotState.Fail or SlotState.Nan
                         ? protocol.PlcCode(slot.State) ?? nan
                         : nan,
@@ -900,12 +868,8 @@ namespace Machine.Fixture
                         return $"slot {slots[i].Number} chưa có thanh ghi kết quả" + (warning != null ? $" ({warning})" : "");
 
                     int code = CodeOf(slots[i]);
-                    // Ghi mã xuống PLC
-                    await plc.WriteWordAsync(address, code);
-                    // Đọc lại để chắc PLC đã nhận
-                    short back = await plc.ReadWordAsync(address);
-                    // Đọc lại khác → lỗi
-                    if (back != code) return $"ghi {address} = {code} nhưng đọc lại được {back}";
+                    // Ghi mã xuống PLC rồi đọc lại; khác → lỗi
+                    if (await WriteCheckedAsync(plc, address, code) is { } bad) return bad;
                     parts.Add($"{address} = {code}");
                 }
 
@@ -915,6 +879,7 @@ namespace Machine.Fixture
                 {
                     DoorSignal.Empty => "khuôn MỞ, trống (robot bỏ hàng vào)",
                     DoorSignal.Results => "khuôn MỞ, có kết quả (robot gắp ra)",
+                    DoorSignal.Fault => "khuôn LỖI (không được vào)",
                     _ => "KHÔNG được vào"
                 };
                 // Ghi log + hiện lên giao diện
@@ -957,16 +922,23 @@ namespace Machine.Fixture
                     return;
                 }
 
-                await plc.WriteWordAsync(address, code.Value);
-                short back = await plc.ReadWordAsync(address);
-                ReportPlc(back == code.Value
+                string? bad = await WriteCheckedAsync(plc, address, code.Value);
+                ReportPlc(bad == null
                     ? $"Slot {slotNumber}: {state.ToString().ToUpperInvariant()} → ghi {address} = {code}"
-                    : $"Slot {slotNumber}: ghi {address} = {code} nhưng đọc lại được {back}");
+                    : $"Slot {slotNumber}: {bad}");
             }
             catch (Exception ex)
             {
                 ReportPlc($"Slot {slotNumber}: lỗi ghi PLC: {ex.Message}");
             }
+        }
+
+        /// <summary>Ghi một thanh ghi PLC rồi đọc lại để chắc PLC đã nhận. null = ổn, ngược lại là lý do (đọc lại khác giá trị ghi).</summary>
+        private static async Task<string?> WriteCheckedAsync(Communication.Plc.IPlcDriver plc, string address, int code)
+        {
+            await plc.WriteWordAsync(address, code);
+            short back = await plc.ReadWordAsync(address);
+            return back == code ? null : $"ghi {address} = {code} nhưng đọc lại được {back}";
         }
 
         // ---------- Bit có hàng (PLC báo, app CHỈ ĐỌC) ----------
