@@ -23,8 +23,9 @@ namespace Machine.Cycle
         private readonly Action<string> _log;
         private VisionCycle? _cycle;               // khác null = đang tự động (kể cả đang tắt dở)
         private FixtureHandshake? _fixtures;       // bắt tay robot – khuôn đang chạy cùng (null = máy không có / chưa đặt bit)
+        private Communication.Plc.IPlcDriver? _plc; // PLC chính lúc đang tự động (để ghi bit báo tự động về 0 khi tắt)
+        private string _autoOnBit = "";            // bit báo đang chạy tự động (vd L1000); rỗng = không dùng
 
-        /// <summary>Tạo bộ điều khiển chạy tự động, dùng bộ quản lý thiết bị và hàm ghi log.</summary>
         public AutoController(DeviceManager devices, Action<string> log)
         {
             _devices = devices;
@@ -119,6 +120,25 @@ namespace Machine.Cycle
                     fixtures.Stopped += OnFixturesStopped;
                 }
             }
+
+            // Mọi phần đã bật: báo PLC đang chạy tự động (vd L1000 = 1). Không ghi được → tắt lại, báo lỗi
+            _plc = plc;
+            _autoOnBit = settings.AutoOnBit;
+            if (_autoOnBit.Length > 0)
+            {
+                try
+                {
+                    string bit = _autoOnBit;
+                    // Task.Run: ghi ở luồng nền rồi chờ (tránh treo khi chờ trên luồng giao diện)
+                    Task.Run(() => plc.WriteBitAsync(bit, true)).GetAwaiter().GetResult();
+                    _log($"[tự động] Đã bật {_autoOnBit} = 1 (báo PLC đang chạy tự động).");
+                }
+                catch (Exception ex)
+                {
+                    _ = StopAsync();
+                    return $"Không ghi được bit báo tự động {_autoOnBit} = 1: {ex.Message}";
+                }
+            }
             return null;
         }
 
@@ -130,6 +150,21 @@ namespace Machine.Cycle
         {
             var cycle = _cycle;
             _cycle = null;                          // từ đây coi như đã tắt, không tắt hai lần
+
+            // Báo PLC hết tự động TRƯỚC (vd L1000 = 0), rồi mới tắt các phần. Lỗi chỉ ghi log
+            var plc = _plc;
+            string autoOnBit = _autoOnBit;
+            _plc = null;
+            _autoOnBit = "";
+            if (plc != null && autoOnBit.Length > 0)
+            {
+                try
+                {
+                    await plc.WriteBitAsync(autoOnBit, false).ConfigureAwait(false);
+                    _log($"[tự động] Đã hạ {autoOnBit} = 0 (tắt tự động).");
+                }
+                catch (Exception ex) { _log($"[tự động - LỖI] Không hạ được bit báo tự động {autoOnBit}: {ex.Message}"); }
+            }
 
             var fixtures = _fixtures;               // tắt bắt tay khuôn trước (nó tự báo PLC "không được vào" cho mọi khuôn)
             _fixtures = null;
@@ -163,14 +198,10 @@ namespace Machine.Cycle
             catch { /* thoát app: bỏ qua */ }
         }
 
-        /// <summary>Chuyển sự kiện đổi trạng thái của vòng tự động ra ngoài.</summary>
         private void OnStateChanged(CycleState state) => StateChanged?.Invoke(state);
-        /// <summary>Chuyển sự kiện lỗi (dừng tự động) ra ngoài.</summary>
         private void OnFaulted(string reason) => Faulted?.Invoke(reason);
-        /// <summary>Chuyển thông báo (không dừng tự động) ra ngoài.</summary>
         private void OnNotice(string text) => Notice?.Invoke(text);
 
-        /// <summary>Bắt tay robot – khuôn bị dừng trong lúc đang tự động: báo lỗi để dừng tự động.</summary>
         private void OnFixturesStopped(string reason)
         {
             if (_cycle != null) Faulted?.Invoke("Bắt tay robot – khuôn đã dừng: " + reason);

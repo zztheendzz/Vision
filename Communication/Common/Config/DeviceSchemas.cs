@@ -231,6 +231,8 @@ namespace Communication.Common.Config
                     // Tự động: PLC ghi FOV rồi bắn trigger cứng → camera có ảnh → app đọc FOV, xử lý,
                     // ghi bit OK / NG RIÊNG của FOV đó (khai trong bảng FOV). Bit OK / NG là tín hiệu xong; PLC tự hạ.
                     Addr("FovReg", "Thanh ghi FOV", "D600"),
+                    // Bật tự động: app ghi bit này = 1; tắt tự động (kể cả dừng vì lỗi, thoát app) ghi về 0. Trống = không dùng
+                    Addr("AutoOnBit", "Bit báo đang chạy tự động (app bật 1 / tắt 0)", "L1000"),
                     Addr("RobotLostBit", "Bit báo mất kết nối robot (1 = mất)", ""),
                     Addr("CameraLostBit", "Bit báo mất kết nối camera (1 = mất)", ""),
                     Addr("ScannerLostBit", "Bit báo mất kết nối scanner (1 = mất)", ""),
