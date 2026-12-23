@@ -9,32 +9,35 @@ namespace Machine.Fixture
 {
     /// <summary>
     /// Bắt tay robot ↔ khuôn test khi chạy tự động.
-    ///   Bật: báo 0 cho mọi khuôn, hỏi STATE, ĐÓNG TẤT CẢ khuôn (trừ khuôn mất kết nối / lỗi chờ xử lý).
-    ///        Khuôn lỗi / mất kết nối: báo PLC mã ERROR vào thanh ghi của khuôn đó (mỗi chu kỳ, hết lỗi thì trả về 0).
+    ///   Bật: ghi 0 vào thanh ghi khuôn (D1001...) và hạ MỌI bit cho phép vào (M1161...), hỏi STATE từng khuôn.
+    ///        KHÔNG đóng tất cả: khuôn đang mở giữ nguyên; chỉ khi một chồng có CẢ khuôn trên lẫn dưới cùng mở thì đóng khuôn trên.
     ///   Vòng chính (mỗi Hs.PollMs):
-    ///     M739 (Hs.PlacedBit) = 1: robot vừa BỎ HÀNG → đọc D642 (khuôn nào) → HẠ M739 → đọc M100x của khuôn đó:
-    ///         = 1 → đóng → chờ CLOSE OK → gắn mã QR đầu hàng đợi → START;  = 0 → hỏi người (Có → đóng, START; Không → giữ mở, báo EMPTY).
-    ///     M740 (Hs.PickedBit) = 1: robot vừa GẮP HÀNG RA → đọc D642 → HẠ M740 → gỡ mã đã xong → HẠ M100x (bit có hàng) → ĐÓNG khuôn đó.
-    ///     M741 (Hs.HoldingBit) = 1: robot ĐANG CẦM HÀNG (robot tự hạ) → chưa có khuôn trống nào đang chờ thì mở 1 khuôn trống
-    ///         theo quy tắc khuôn chồng, ƯU TIÊN KHUÔN DƯỚI, rồi báo EMPTY (1). Không mở được khuôn nào → báo trên app (log).
-    ///     Khuôn test xong → mở → ghi MÃ KẾT QUẢ (2–5) cho robot gắp ra.
-    ///   Mọi lần mở đều qua khóa an toàn (FixtureInterlock). Khác 0 = khuôn đang mở; robot đọc xong tự reset thanh ghi về 0.
+    ///     L1001 (Hs.PauseBit) = 1: mở cửa sửa khuôn → KHÔNG gửi lệnh đóng / mở nào, không bật bit cho phép vào mới; về 0 thì chạy tiếp.
+    ///     M739 (Hs.PlacedBit) = 1: robot vừa BỎ HÀNG → đọc D642 → HẠ M739 → HẠ bit cho phép vào của khuôn đó → chờ robot lên Z > Hs.SafeZ
+    ///         → kiểm có hàng (M100x, và CHECKSENSOR nếu bật; khác nhau / không có hàng thì hỏi người) → ĐÓNG → chờ CLOSE OK → gắn mã QR → START.
+    ///     M740 (Hs.PickedBit) = 1: robot vừa GẮP HÀNG RA → đọc D642 → HẠ M740 → HẠ bit cho phép vào → gỡ mã → chờ Z > Hs.SafeZ
+    ///         → kiểm KHÔNG còn hàng (M100x, CHECKSENSOR nếu bật; còn hàng / khác nhau thì hỏi người) → ĐÓNG.
+    ///     M741 (Hs.HoldingBit) = 1: robot ĐANG CẦM HÀNG (robot tự hạ) → mở MỌI khuôn trống mở được theo luật khuôn trên / dưới.
+    ///     Khuôn test xong → mở (theo luật trên / dưới) → ghi MÃ KẾT QUẢ (2–5) vào D1001.
+    ///     Bit cho phép vào (M1161 + số khuôn − 1): MỖI LÚC CHỈ 1 BIT = 1, chỉ bật cho khuôn đã mở xong.
+    ///         M741 = 1 → khuôn trống đang mở; M741 = 0 → khuôn đã test xong đang mở. Ưu tiên khuôn dưới.
+    ///   D1001 chỉ còn: 0 (không được vào), 2–5 (kết quả), 6 (khuôn lỗi / mất kết nối). Không ghi mã EMPTY nữa.
     ///   Đóng không được sau vài lần → khuôn "lỗi chờ xử lý"; bấm Reset khuôn để dùng lại.
     /// Dừng chạy tự động khi mất liên lạc PLC (đọc / hạ bit / đọc số khuôn không được).
     /// Lệnh khuôn, đọc trạng thái khuôn, hộp thoại đi qua <c>onOwner</c> (luồng giao diện) để không chạy chồng.
     /// </summary>
     public sealed class FixtureHandshake : IDisposable
     {
-        // Số lần thử ĐÓNG khuôn sau khi robot bỏ hàng; hết số lần mà vẫn không đóng được thì khuôn thành 'lỗi chờ xử lý'
+        // Số lần thử ĐÓNG khuôn; hết số lần mà vẫn không đóng được thì khuôn thành 'lỗi chờ xử lý'
         private const int Attempts = 3;
         // Nghỉ giữa 2 lần thử đóng (ms)
         private const int RetryDelayMs = 1500;
         // Đọc bit lỗi liên tiếp quá số lần này thì coi như mất PLC → dừng bắt tay
         private const int MaxReadFailures = 5;
 
-        // Cấu hình thiết bị: đọc các ô 'Bắt tay robot' (M739, M740, M741, D642, trễ đóng...)
+        // Cấu hình thiết bị: đọc các ô 'Bắt tay robot' (M739, M740, M741, D642, M1161, L1001, Z...)
         private readonly DeviceCatalog _catalog;
-        // Bộ quản lý kết nối: lấy PLC chính của máy
+        // Bộ quản lý kết nối: lấy PLC chính và robot
         private readonly DeviceManager _manager;
         // Hàm lấy danh sách khuôn đang bật (gọi mỗi lần cần, vì danh sách có thể đổi)
         private readonly Func<IReadOnlyList<FixtureUnit>> _fixtures;
@@ -42,24 +45,38 @@ namespace Machine.Fixture
         private readonly TestJobQueue _jobs;
         // Hàm chạy một việc trên luồng giao diện (mọi lệnh khuôn phải chạy ở đó để không chồng lệnh tay / tự động)
         private readonly Func<Func<Task>, Task> _onOwner;
-        // Hàm hiện hộp thoại Có / Không (dùng khi PLC báo khuôn không có hàng)
+        // Hàm hiện hộp thoại Có / Không
         private readonly Func<string, bool> _confirm;
         // Hàm ghi log
         private readonly Action<string> _log;
         // Dùng để dừng vòng bắt tay (Stop gọi Cancel)
         private CancellationTokenSource? _cts;
+
         // ---- Cấu hình đọc một lần khi Start ----
         // PLC chính và tên của nó (để ghi log khi mất liên lạc)
         private IPlcDriver _plc = null!;
         private string _plcName = "";
-        // Bit robot bỏ hàng (Hs.PlacedBit, M739), gắp ra (Hs.PickedBit, M740), đang cầm hàng (Hs.HoldingBit, M741); rỗng = không dùng
-        private string _placedBit = "", _pickedBit = "", _holdingBit = "";
+        // Bit robot bỏ hàng (M739), gắp ra (M740), đang cầm hàng (M741), mở cửa sửa khuôn (L1001); rỗng = không dùng
+        private string _placedBit = "", _pickedBit = "", _holdingBit = "", _pauseBit = "";
         // Thanh ghi số khuôn robot vừa bỏ hàng / gắp ra (Hs.FixtureReg, D642)
         private string _reg = "";
-        // Trễ trước khi đóng (Hs.CloseDelayMs): dùng cả khi robot bỏ hàng lẫn khi robot gắp ra
+        // Bit cho phép robot vào của khuôn 1 (Hs.EnableBaseBit, M1161); khuôn n = bit này + n − 1. null = không dùng
+        private PlcAddress? _enableBase;
+        // Chờ robot lên cao Z > _safeZ mới đóng khuôn
+        private bool _useZ;
+        private double _safeZ;
+        // Kiểm CHECKSENSOR của khuôn cùng với bit có hàng PLC trước khi đóng
+        private bool _useSensor;
+        // Trễ trước khi đóng (Hs.CloseDelayMs)
         private int _closeDelay;
         // Chu kỳ đọc bit (Hs.PollMs)
         private int _pollMs;
+
+        // ---- Trạng thái khi chạy ----
+        // Khuôn đang được bật bit cho phép vào (mỗi lúc chỉ 1 khuôn); null = không bit nào
+        private int? _enabledNo;
+        // Đang tạm dừng vì L1001 = 1
+        private bool _paused;
         // Câu log 'robot cầm hàng mà chưa mở được khuôn trống' đã ghi gần nhất (để không log lặp)
         private string? _holdingNote;
 
@@ -74,7 +91,6 @@ namespace Machine.Fixture
         public FixtureHandshake(DeviceCatalog catalog, DeviceManager manager, Func<IReadOnlyList<FixtureUnit>> fixtures,
                                 TestJobQueue jobs, Func<Func<Task>, Task> onOwner, Func<string, bool> confirm, Action<string> log)
         {
-            // Lưu lại các tham số truyền vào để dùng trong cả class
             _catalog = catalog;
             _manager = manager;
             _fixtures = fixtures;
@@ -94,134 +110,260 @@ namespace Machine.Fixture
         /// <summary>Bắt đầu. Trả về lỗi (chữ) nếu chưa đủ điều kiện; null nếu đã chạy. Chưa đặt bit bỏ hàng (M739) thì bỏ qua (trả về null, không chạy).</summary>
         public string? Start()
         {
-            // Đang chạy rồi thì thôi (không chạy 2 vòng)
             if (IsRunning) return null;
-
-            // Đọc địa chỉ bit robot bỏ hàng (vd M739) và thanh ghi số khuôn (vd D642) từ cấu hình
             string placed = Group("Hs.PlacedBit"), reg = Group("Hs.FixtureReg");
             // Chưa nhập bit robot bỏ hàng → không dùng bắt tay robot–khuôn (không báo lỗi)
             if (placed.Length == 0) return null;
-            // Có bit mà thiếu thanh ghi số khuôn → báo lỗi, không cho bật tự động
             if (reg.Length == 0) return "Chưa đặt thanh ghi số khuôn đích (Hs.FixtureReg) cho bắt tay robot–khuôn.";
-
-            // PLC chính của máy (cùng PLC với vòng vision và ghi độ bù)
             if (MachinePlc.Find(_manager) is not { } main) return MachinePlc.MissingText(_manager) + " (cần cho bắt tay robot–khuôn)";
-            // cfg = cấu hình PLC (để lấy tên), plc = đối tượng đọc / ghi PLC
             var (cfg, plc) = main;
 
-            // Lưu cấu hình vào biến của class (dùng trong suốt vòng bắt tay)
+            // Bit cho phép vào của khuôn 1 (M1161): có thì phải là bit đúng định dạng
+            PlcAddress? enableBase = null;
+            string enable = Group("Hs.EnableBaseBit");
+            if (enable.Length > 0)
+            {
+                if (!PlcAddress.TryParse(enable, out var a, out string? error)) return $"Bit cho phép robot vào (Hs.EnableBaseBit): {error}.";
+                if (a.Class != DeviceClass.Bit) return $"Bit cho phép robot vào (Hs.EnableBaseBit): '{enable}' là thanh ghi, cần một bit (ví dụ M1161).";
+                enableBase = a;
+            }
+
             _plc = plc;
             _plcName = cfg.Name;
             _placedBit = placed;
             _pickedBit = Group("Hs.PickedBit");
             _holdingBit = Group("Hs.HoldingBit");
+            _pauseBit = Group("Hs.PauseBit");
             _reg = reg;
+            _enableBase = enableBase;
+            _useZ = Group("Hs.UseSafeZ") != "false";
+            _safeZ = GroupInt("Hs.SafeZ", 450, -100000, 100000);
+            _useSensor = Group("Hs.UseCheckSensor") == "true";
             _closeDelay = GroupInt("Hs.CloseDelayMs", 0, 0, 600000);
             _pollMs = GroupInt("Hs.PollMs", 50, 10, 1000);
-            // Bit bỏ hàng trùng bit gắp ra (vd cấu hình cũ để bỏ hàng = M740) → không chạy được
+            _enabledNo = null;
+            _paused = false;
+            _holdingNote = null;
+
             if (_pickedBit.Length > 0 && string.Equals(_pickedBit, placed, StringComparison.OrdinalIgnoreCase))
                 return $"Bit robot bỏ hàng (Hs.PlacedBit) và bit robot gắp ra (Hs.PickedBit) cùng là {placed}. Mặc định: bỏ hàng = M739, gắp ra = M740, cầm hàng = M741.";
 
-            // Tạo token để có thể dừng vòng
             _cts = new CancellationTokenSource();
             IsRunning = true;
             var ct = _cts.Token;
-            // Chạy vòng bắt tay ở luồng nền (không chờ, Start trả về ngay)
             _ = Task.Run(() => LoopAsync(ct));
-            _log($"[khuôn] Bắt tay robot: {placed}=1 (bỏ hàng) → đọc {reg}, hạ {placed}, kiểm bit có hàng, đóng, START (trễ {_closeDelay} ms)" +
-                 (_pickedBit.Length > 0 ? $"; {_pickedBit}=1 (gắp ra) → đọc {reg}, hạ {_pickedBit}, đóng khuôn đó" : "; CHƯA đặt bit gắp ra (Hs.PickedBit)") +
-                 (_holdingBit.Length > 0 ? $"; {_holdingBit}=1 (robot cầm hàng) → mở 1 khuôn trống, ưu tiên khuôn dưới." : "; CHƯA đặt bit robot cầm hàng (Hs.HoldingBit): không mở khuôn trống."));
+
+            _log($"[khuôn] Bắt tay robot: {placed}=1 bỏ hàng / {(_pickedBit.Length > 0 ? _pickedBit : "(chưa đặt)")}=1 gắp ra → đọc {reg}, hạ bit" +
+                 $"; {(_holdingBit.Length > 0 ? _holdingBit : "(chưa đặt bit cầm hàng)")}=1 → mở các khuôn trống" +
+                 $"; bit cho phép vào: {(_enableBase is { } b ? $"{b} + số khuôn − 1" : "KHÔNG dùng (chưa đặt Hs.EnableBaseBit)")}" +
+                 $"; tạm dừng: {(_pauseBit.Length > 0 ? _pauseBit : "không dùng")}" +
+                 $"; đóng khi Z > {(_useZ ? _safeZ.ToString(CultureInfo.InvariantCulture) : "(không kiểm Z)")}" +
+                 $"; CHECKSENSOR: {(_useSensor ? "có" : "không")}.");
             return null;
         }
 
-        /// <summary>Dừng vòng bắt tay robot – khuôn.</summary>
-        // Dừng vòng bắt tay: báo hủy, vòng tự thoát ở lần chờ tiếp theo
+        /// <summary>Dừng vòng bắt tay robot – khuôn: báo hủy, vòng tự thoát ở lần chờ tiếp theo.</summary>
         public void Stop() => _cts?.Cancel();
 
-        /// <summary>Vòng bắt tay robot – khuôn chạy nền: khởi động (đóng hết khuôn), chờ M739 = 1 → đọc số khuôn D642 → hạ M739 → kiểm có hàng → đóng + START; đồng thời theo dõi robot gắp hàng ra và tự mở khuôn.</summary>
+        /// <summary>Vòng bắt tay chạy nền: khởi động, rồi lặp đọc L1001, M739, M740 và mở khuôn / bật bit cho phép vào.</summary>
         private async Task LoopAsync(CancellationToken ct)
         {
-            // Lý do dừng (null = dừng bình thường do tắt tự động)
             string? stopReason = null;
             try
             {
-                // Khởi động: báo 'không được vào' cho mọi khuôn, hỏi STATE, ĐÓNG TẤT CẢ khuôn
                 await StartupAsync(ct);
-
-                // Đếm số lần đọc bit lỗi liên tiếp
                 int failures = 0;
-                // VÒNG CHÍNH: lặp tới khi tắt tự động
                 while (!ct.IsCancellationRequested)
                 {
-                    // Nghỉ một chu kỳ (PollMs) rồi mới đọc tiếp
                     await Task.Delay(_pollMs, ct);
-
                     bool place, picked;
                     try
                     {
-                        // Đọc bit robot bỏ hàng (M739) và bit robot gắp ra (M740)
+                        // Đọc bit tạm dừng (L1001), bỏ hàng (M739), gắp ra (M740)
+                        await UpdatePauseAsync(ct);
                         place = await _plc.ReadBitAsync(_placedBit, ct);
                         picked = _pickedBit.Length > 0 && await _plc.ReadBitAsync(_pickedBit, ct);
-                        // Đọc được: xóa bộ đếm lỗi
                         failures = 0;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        // Lỗi đọc quá MaxReadFailures lần liên tiếp → dừng bắt tay (coi như mất PLC); chưa tới thì thử lại vòng sau
                         if (++failures >= MaxReadFailures) { stopReason = $"Mất liên lạc với {_plcName}: {ex.Message}"; break; }
                         continue;
                     }
 
-                    // TRƯỜNG HỢP A: M739 = 1 → robot vừa bỏ hàng vào một khuôn
+                    // A: M739 = 1 → robot vừa bỏ hàng vào một khuôn
                     if (place)
                     {
-                        // Xử lý: đọc số khuôn, hạ M739, kiểm có hàng, đóng, START. Trả về lý do nếu phải dừng hẳn
                         stopReason = await HandlePlacedAsync(ct);
                         if (stopReason != null) break;
                     }
-
-                    // TRƯỜNG HỢP B: M740 = 1 → robot vừa gắp hàng ra khỏi một khuôn → đóng khuôn đó
+                    // B: M740 = 1 → robot vừa gắp hàng ra khỏi một khuôn
                     if (picked)
                     {
                         stopReason = await HandlePickedAsync(ct);
                         if (stopReason != null) break;
                     }
-
-                    // Báo lỗi khuôn cho PLC, mở khuôn test xong cho robot gắp ra, mở khuôn trống khi robot cầm hàng (M741)
+                    // Báo lỗi khuôn, mở khuôn test xong / khuôn trống (M741), bật bit cho phép vào
                     await AutoOpenAsync(ct);
                 }
             }
-            // Bị hủy do tắt tự động: thoát bình thường
             catch (OperationCanceledException) { }
-            // Lỗi bất ngờ: ghi lý do để báo dừng
             catch (Exception ex) { stopReason = ex.Message; }
             finally
             {
-                // Dù dừng vì lý do gì: báo mọi khuôn 'không được vào' (ghi 0 vào thanh ghi khuôn) để robot không vào khuôn nào
-                await PublishAllClosedAsync("tắt tự động");     // app không điều khiển nữa: robot không vào khuôn nào
+                // Dừng vì lý do gì cũng vậy: hạ mọi bit cho phép vào và ghi 0 vào thanh ghi khuôn → robot không vào khuôn nào
+                await LowerAllEnableAsync("tắt tự động");
+                await PublishAllClosedAsync("tắt tự động");
                 IsRunning = false;
                 _cts?.Dispose();
                 _cts = null;
-                // Dừng vì lỗi thì báo ra ngoài (vòng tự động sẽ dừng cả máy)
                 if (stopReason != null) Stopped?.Invoke(stopReason);
             }
         }
 
+        // =====================================================================
+        //  Tạm dừng (L1001) và độ cao robot (Z)
+        // =====================================================================
+
+        /// <summary>Đọc bit mở cửa sửa khuôn (L1001); đổi trạng thái thì ghi log. Lỗi đọc ném ra (vòng chính đếm lỗi).</summary>
+        private async Task UpdatePauseAsync(CancellationToken ct)
+        {
+            if (_pauseBit.Length == 0) return;
+            bool paused = await _plc.ReadBitAsync(_pauseBit, ct);
+            if (paused == _paused) return;
+            _paused = paused;
+            _log(paused
+                ? $"[khuôn] {_pauseBit} = 1 (mở cửa sửa khuôn): TẠM DỪNG mọi lệnh đóng / mở khuôn."
+                : $"[khuôn] {_pauseBit} = 0: chạy tiếp đóng / mở khuôn.");
+        }
+
+        /// <summary>Chờ tới khi L1001 = 0 (không giới hạn thời gian). Đọc lỗi thì thử lại.</summary>
+        private async Task WaitUnpausedAsync(string what, CancellationToken ct)
+        {
+            if (_pauseBit.Length == 0) return;
+            bool noted = false;
+            while (true)
+            {
+                try { await UpdatePauseAsync(ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Đọc {_pauseBit}: {ex.Message}"); }
+                if (!_paused) return;
+                if (!noted) { _log($"[khuôn] {what}: chờ {_pauseBit} về 0 mới đóng."); noted = true; }
+                await Task.Delay(Math.Max(_pollMs, 100), ct);
+            }
+        }
+
         /// <summary>
-        /// Chung cho M739 (bỏ hàng) và M740 (gắp ra): đọc D642 (khuôn nào) → HẠ bit NGAY (báo robot app đã nhận) → tìm khuôn đang bật có số đó.
+        /// Chờ robot lên cao: Z hiện tại (đọc trực tiếp từ robot đang kết nối) > Hs.SafeZ. Không giới hạn thời gian;
+        /// chưa kết nối robot / đọc lỗi thì chờ tiếp (ghi log một lần). Tắt tự động thì thoát.
+        /// </summary>
+        private async Task WaitSafeZAsync(int no, CancellationToken ct)
+        {
+            if (!_useZ) return;
+            string? note = null;
+            void Note(string text)
+            {
+                if (text == note) return;
+                note = text;
+                _log(text);
+            }
+            while (true)
+            {
+                var robot = _manager.ConnectedRobots().FirstOrDefault();
+                if (robot.Driver == null)
+                    Note($"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...");
+                else
+                {
+                    var p = await robot.Driver.GetCurrentPointAsync(ct);
+                    if (!p.Ok) Note($"[khuôn - LỖI] Khuôn {no:00}: không đọc được vị trí robot ({p.Error}), chờ...");
+                    else if (p.Point.Z > _safeZ)
+                    {
+                        if (note != null) _log($"[khuôn] Khuôn {no:00}: robot đã lên Z = {p.Point.Z:0.##} > {_safeZ}.");
+                        return;
+                    }
+                    else Note($"[khuôn] Khuôn {no:00}: chờ robot lên Z > {_safeZ} (đang Z = {p.Point.Z:0.##}) mới đóng.");
+                }
+                await Task.Delay(Math.Max(_pollMs, 100), ct);
+            }
+        }
+
+        // =====================================================================
+        //  Bit cho phép robot vào (M1161 + số khuôn − 1)
+        // =====================================================================
+
+        /// <summary>Địa chỉ bit cho phép vào của khuôn số no; null nếu không dùng / ra ngoài giới hạn.</summary>
+        private string? EnableAddress(int no)
+            => _enableBase is { } b && no >= 1 && b.TryOffset(no - 1, out var a) ? a.ToString() : null;
+
+        /// <summary>Ghi bit cho phép vào của khuôn no. null = ổn, ngược lại là lý do lỗi.</summary>
+        private async Task<string?> WriteEnableAsync(int no, bool on, string why)
+        {
+            if (EnableAddress(no) is not { } address) return null;
+            try
+            {
+                await _plc.WriteBitAsync(address, on);
+                if (on) _enabledNo = no;
+                else if (_enabledNo == no) _enabledNo = null;
+                _log($"[khuôn] {(on ? "BẬT" : "HẠ")} bit cho phép vào khuôn {no:00}: {address} = {(on ? 1 : 0)} ({why}).");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                _log($"[khuôn - LỖI] Không ghi được bit cho phép vào khuôn {no:00} ({address} = {(on ? 1 : 0)}): {ex.Message}");
+                return ex.Message;
+            }
+        }
+
+        /// <summary>Hạ bit cho phép vào của mọi khuôn đang bật. Không ném lỗi.</summary>
+        private async Task LowerAllEnableAsync(string why)
+        {
+            if (_enableBase == null) return;
+            try
+            {
+                var numbers = await OnUiAsync(() => _fixtures().Select(d => d.FixtureNo).Distinct().ToList());
+                foreach (int no in numbers)
+                {
+                    if (EnableAddress(no) is not { } address) continue;
+                    try { await _plc.WriteBitAsync(address, false); }
+                    catch (Exception ex) { _log($"[khuôn - LỖI] Không hạ được bit cho phép vào {address} ({why}): {ex.Message}"); }
+                }
+                _enabledNo = null;
+                _log($"[khuôn] Đã hạ mọi bit cho phép vào ({why}).");
+            }
+            catch (Exception ex) { _log($"[khuôn - LỖI] Hạ bit cho phép vào ({why}): {ex.Message}"); }
+        }
+
+        /// <summary>
+        /// Robot báo xong ở khuôn no (M739 / M740): hạ bit cho phép vào của khuôn đó (và bit đang bật nếu là khuôn khác).
+        /// null = ổn; ngược lại là lý do dừng chạy tự động (không hạ được bit = mất liên lạc PLC).
+        /// </summary>
+        private async Task<string?> LowerEnableForAsync(int no, string why)
+        {
+            if (_enableBase == null) return null;
+            if (_enabledNo is int other && other != no)
+            {
+                _log($"[khuôn - LỖI] Robot báo xong ở khuôn {no:00} nhưng bit cho phép vào đang bật cho khuôn {other:00}: hạ cả hai.");
+                if (await WriteEnableAsync(other, false, why) is { } e1) return $"Không hạ được bit cho phép vào khuôn {other:00}: {e1}";
+            }
+            if (await WriteEnableAsync(no, false, why) is { } e2) return $"Không hạ được bit cho phép vào khuôn {no:00}: {e2}";
+            return null;
+        }
+
+        // =====================================================================
+        //  M739 / M740
+        // =====================================================================
+
+        /// <summary>
+        /// Chung cho M739 (bỏ hàng) và M740 (gắp ra): đọc D642 (khuôn nào) → HẠ bit NGAY (báo robot app đã nhận) → tìm khuôn có số đó.
         /// Trả về (khuôn, null); (null, null) nếu không có khuôn số đó (đã log, bỏ qua lần này);
         /// (null, lý do) khi lỗi chung (không đọc được D642 / không hạ được bit) → dừng chạy tự động.
         /// </summary>
         private async Task<(FixtureUnit? Fixture, string? Stop)> TakeFixtureAsync(string bit, CancellationToken ct)
         {
             int no;
-            // Đọc thanh ghi số khuôn (D642)
             try { no = await _plc.ReadWordAsync(_reg, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { return (null, $"Không đọc được thanh ghi số khuôn {_reg}: {ex.Message}"); }
-            // HẠ bit về 0 NGAY
             try { await _plc.WriteBitAsync(bit, false, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { return (null, $"Không hạ được bit {bit}: {ex.Message}"); }
-            // Tìm khuôn có số thứ tự = số vừa đọc trong các khuôn đang bật
             var fixture = await OnUiAsync(() => _fixtures().FirstOrDefault(d => d.FixtureNo == no));
             if (fixture == null)
                 _log($"[khuôn - LỖI] {bit}=1 nhưng không có khuôn số {no:00} (đọc từ {_reg}) đang bật: đã hạ {bit}, bỏ qua. Kiểm tra lại khuôn này.");
@@ -229,7 +371,7 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// M739 = 1: robot vừa BỎ HÀNG. Lấy khuôn (D642, hạ M739) → kiểm có hàng (bit PLC; = 0 thì hỏi người dùng) → đóng → START.
+        /// M739 = 1: robot vừa BỎ HÀNG. Lấy khuôn (D642, hạ M739) → hạ bit cho phép vào → chờ Z → kiểm có hàng → (chờ L1001 = 0) → đóng → START.
         /// Lỗi riêng của khuôn: đánh dấu lỗi chờ xử lý, các khuôn khác chạy tiếp. Trả về lý do dừng chạy tự động chỉ khi lỗi chung.
         /// </summary>
         private async Task<string?> HandlePlacedAsync(CancellationToken ct)
@@ -238,54 +380,44 @@ namespace Machine.Fixture
             if (fixture == null) return stop;
             int no = fixture.FixtureNo;
 
-            // Khuôn đang 'lỗi chờ xử lý' thì không đóng / START (chờ người bấm Reset khuôn)
+            // Robot đã ra: hạ bit cho phép vào của khuôn này TRƯỚC khi đóng
+            if (await LowerEnableForAsync(no, "robot đã bỏ hàng vào") is { } enableError) return enableError;
+
             string? fault = await OnUiAsync(() => fixture.AutoFault);
             if (fault != null)
             {
                 _log($"[khuôn - LỖI] {_placedBit}=1 → khuôn {no:00} đang lỗi chờ xử lý ({fault}): đã hạ {_placedBit}, không đóng. Xử lý xong bấm Reset khuôn.");
                 return null;
             }
+            _log($"[khuôn] {_placedBit}=1 → robot vừa bỏ hàng vào khuôn {no:00} ({fixture.Name}): đã hạ {_placedBit}.");
+            await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Closed, "robot đã bỏ hàng vào"); return true; });
 
-            _log($"[khuôn] {_placedBit}=1 → robot vừa bỏ hàng vào khuôn {no:00} ({fixture.Name}): đã hạ {_placedBit} về 0" +
-                 (_closeDelay > 0 ? $", đóng sau {_closeDelay} ms" : ""));
-            // Ghi nhận trên app: cửa khuôn coi như 'đóng' (robot đã đọc xong EMPTY và tự reset D1001), KHÔNG ghi gì xuống PLC
-            await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Closed, "robot đã bỏ hàng vào (robot tự reset thanh ghi)"); return true; });
-            // Chờ tay robot rút ra hẳn
+            // Chờ robot lên cao rồi mới kiểm hàng và đóng
+            await WaitSafeZAsync(no, ct);
             if (_closeDelay > 0) await Task.Delay(_closeDelay, ct);
 
-            // Có hàng: theo bit có hàng PLC (M100x). = 0 hoặc đọc lỗi → hỏi người dùng (trong lúc hỏi vòng chính đứng chờ)
-            var (goods, error) = await OnUiTaskAsync(() => fixture.ReadPlcGoodsAsync());
-            if (goods != true)
+            // Kiểm có hàng: M100x (và CHECKSENSOR nếu bật); khác nhau / không có hàng thì hỏi người
+            bool hasGoods = await CheckGoodsAsync(fixture, expectGoods: true);
+            if (!hasGoods)
             {
-                string why = error != null ? $"Không đọc được bit có hàng của khuôn {no:00}: {error}." : $"PLC báo khuôn {no:00} KHÔNG có hàng (bit có hàng = 0).";
-                _log($"[khuôn] {why} Hỏi người dùng.");
-                bool yes = await OnUiAsync(() => _confirm(
-                    $"{why}\n\nRobot vừa báo đã bỏ hàng vào khuôn {no:00} ({fixture.Name}).\n" +
-                    "Trong khuôn CÓ HÀNG không?\n\n" +
-                    "Có: đóng khuôn và chạy START.\nKhông: giữ khuôn mở, chờ robot bỏ hàng vào."));
-                await OnUiAsync(() => { fixture.SetGoodsByUser(yes); return true; });
-                // KHÔNG có hàng: giữ khuôn mở, báo EMPTY (1) để robot bỏ hàng vào lại
-                if (!yes)
-                {
-                    _log($"[khuôn] Người dùng xác nhận khuôn {no:00} TRỐNG: giữ mở, báo EMPTY cho robot bỏ hàng vào.");
-                    await PublishAsync(fixture, DoorSignal.Empty, "người dùng xác nhận trống, chờ robot bỏ hàng");
-                    return null;
-                }
-                _log($"[khuôn] Người dùng xác nhận khuôn {no:00} CÓ HÀNG: đóng và START.");
+                // Người dùng xác nhận TRỐNG: giữ mở, coi là khuôn trống (vòng sau bật lại bit cho phép vào khi robot cầm hàng)
+                _log($"[khuôn] Người dùng xác nhận khuôn {no:00} TRỐNG: giữ mở, chờ robot bỏ hàng vào lại.");
+                await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Empty, "người dùng xác nhận trống"); return true; });
+                return null;
             }
 
-            // Đóng (qua khóa an toàn: phải có hàng), thử tối đa Attempts lần; không được → khuôn lỗi chờ xử lý (mã vẫn trong hàng đợi)
+            // L1001 = 1 thì chờ về 0 rồi mới đóng
+            await WaitUnpausedAsync($"Khuôn {no:00} có hàng", ct);
             if (!await CloseWithRetryAsync(fixture, automatic: true, "robot đã bỏ hàng vào", ct)) return null;
-
-            // Khuôn đã đóng: lấy mã QR đầu hàng đợi gắn vào khuôn này và gửi START_xx (lỗi chỉ ghi log, không dừng máy)
+            // Đã đóng: gắn mã QR đầu hàng đợi và gửi START (lỗi chỉ ghi log)
             string? jobError = await _jobs.OnClosedAsync(no);
             if (jobError != null) _log($"[khuôn - LỖI] {jobError}");
             return null;
         }
 
         /// <summary>
-        /// M740 = 1: robot vừa GẮP HÀNG RA. Lấy khuôn (D642, hạ M740) → gỡ mã đã xong → hạ bit có hàng M100x → chờ Hs.CloseDelayMs → ĐÓNG khuôn đó.
-        /// Trả về lý do dừng chạy tự động chỉ khi lỗi chung.
+        /// M740 = 1: robot vừa GẮP HÀNG RA. Lấy khuôn (D642, hạ M740) → hạ bit cho phép vào → gỡ mã → chờ Z → kiểm KHÔNG còn hàng
+        /// → (chờ L1001 = 0) → ĐÓNG. Còn hàng (người xác nhận) → khuôn lỗi chờ xử lý. Trả về lý do dừng chạy tự động chỉ khi lỗi chung.
         /// </summary>
         private async Task<string?> HandlePickedAsync(CancellationToken ct)
         {
@@ -293,20 +425,61 @@ namespace Machine.Fixture
             if (fixture == null) return stop;
             int no = fixture.FixtureNo;
 
+            if (await LowerEnableForAsync(no, "robot đã gắp hàng ra") is { } enableError) return enableError;
+
             _lastSkip.Remove(no);
             // Gỡ bản ghi mã đã xong; khuôn thành khuôn trống
             _jobs.OnPickedOut(no);
-            // Hạ bit có hàng của khuôn này (M100x) về 0: khuôn đã trống. Lỗi chỉ ghi log, vẫn đóng khuôn
-            string? goodsError = await OnUiTaskAsync(() => fixture.WritePlcGoodsAsync(false, "robot đã gắp ra"));
-            if (goodsError != null) _log($"[khuôn - LỖI] Khuôn {no:00}: không hạ được bit có hàng: {goodsError}");
-            _log($"[khuôn] {_pickedBit}=1 → robot đã gắp hàng ra khỏi khuôn {no:00} ({fixture.Name}): đã hạ {_pickedBit}, đóng khuôn" +
-                 (_closeDelay > 0 ? $" sau {_closeDelay} ms." : "."));
-            // Chờ tay robot rút ra hẳn, đánh dấu "không được vào" trên app rồi đóng
+            _log($"[khuôn] {_pickedBit}=1 → robot đã gắp hàng ra khỏi khuôn {no:00} ({fixture.Name}): đã hạ {_pickedBit}.");
+            await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Closed, "robot đã gắp ra"); return true; });
+
+            await WaitSafeZAsync(no, ct);
             if (_closeDelay > 0) await Task.Delay(_closeDelay, ct);
-            await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Closed, "robot đã gắp ra, đóng khuôn"); return true; });
-            // Khuôn trống: đóng như bấm tay (khóa an toàn chỉ cho đóng khi có hàng)
+
+            // Kiểm KHÔNG còn hàng: M100x (và CHECKSENSOR nếu bật); còn hàng / khác nhau thì hỏi người
+            bool stillHasGoods = await CheckGoodsAsync(fixture, expectGoods: false);
+            if (stillHasGoods)
+            {
+                await FaultAsync(fixture, "robot đã gắp ra nhưng khuôn còn hàng (người dùng xác nhận). Lấy hàng ra");
+                return null;
+            }
+
+            await WaitUnpausedAsync($"Khuôn {no:00} đã gắp ra", ct);
+            // Khuôn trống: đóng như bấm tay (khóa an toàn chỉ cho đóng tự động khi có hàng)
             await CloseWithRetryAsync(fixture, automatic: false, "robot đã gắp ra", ct);
             return null;
+        }
+
+        /// <summary>
+        /// Kiểm khuôn có hàng không: đọc bit có hàng PLC (M100x), thêm CHECKSENSOR nếu bật (Hs.UseCheckSensor).
+        /// Tất cả cùng đúng như mong đợi (expectGoods) thì trả luôn; khác nhau, khác mong đợi hoặc đọc lỗi → hỏi người dùng.
+        /// Trả về: true = có hàng, false = trống (theo PLC / cảm biến hoặc theo người dùng trả lời).
+        /// </summary>
+        private async Task<bool> CheckGoodsAsync(FixtureUnit fixture, bool expectGoods)
+        {
+            int no = fixture.FixtureNo;
+            var (plcGoods, plcError) = await OnUiTaskAsync(() => fixture.ReadPlcGoodsAsync());
+            bool? sensorGoods = null;
+            string? sensorError = null;
+            if (_useSensor) (sensorGoods, sensorError) = await OnUiTaskAsync(() => fixture.CheckSensorAsync());
+
+            bool agree = plcGoods == expectGoods && (!_useSensor || sensorGoods == expectGoods);
+            if (agree) return expectGoods;
+
+            static string Text(bool? goods, string? error) => error != null ? $"không đọc được ({error})" : goods == true ? "CÓ hàng" : "TRỐNG";
+            string detail = $"Bit có hàng PLC: {Text(plcGoods, plcError)}" + (_useSensor ? $"\nCHECKSENSOR: {Text(sensorGoods, sensorError)}" : "");
+            _log($"[khuôn] Khuôn {no:00} ({fixture.Name}) {(expectGoods ? "robot vừa bỏ hàng" : "robot vừa gắp ra")}: " +
+                 detail.Replace("\n", "; ") + ". Hỏi người dùng.");
+
+            string question = expectGoods
+                ? $"Robot vừa báo đã BỎ HÀNG vào khuôn {no:00} ({fixture.Name}).\n\n{detail}\n\nTrong khuôn CÓ HÀNG không?\n\n" +
+                  "Có: đóng khuôn và chạy START.\nKhông: giữ khuôn mở, chờ robot bỏ hàng vào."
+                : $"Robot vừa báo đã GẮP HÀNG RA khỏi khuôn {no:00} ({fixture.Name}).\n\n{detail}\n\nTrong khuôn CÒN HÀNG không?\n\n" +
+                  "Có (còn hàng): KHÔNG đóng, khuôn thành lỗi chờ xử lý; lấy hàng ra rồi bấm Reset khuôn.\nKhông (trống): đóng khuôn.";
+            bool yes = await OnUiAsync(() => _confirm(question));
+            await OnUiAsync(() => { fixture.SetGoodsByUser(yes); return true; });
+            _log($"[khuôn] Người dùng trả lời khuôn {no:00}: {(yes ? "CÓ hàng" : "TRỐNG")}.");
+            return yes;
         }
 
         /// <summary>
@@ -320,7 +493,6 @@ namespace Machine.Fixture
             string? last = null;
             for (int attempt = 1; attempt <= Attempts; attempt++)
             {
-                // Gửi CLOSE (chờ khuôn rảnh trước) rồi xem khuôn đã đóng chưa; null = đã đóng
                 last = await OnUiTaskAsync(async () =>
                 {
                     if (d.IsOpen == false) return (string?)null;
@@ -342,23 +514,18 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// Khuôn bị lỗi / mất kết nối / chưa rõ mở-đóng (FixtureUnit.Abnormality) → ghi mã ERROR (ô 'ERROR – mã gửi PLC',
-        /// mặc định 6) vào thanh ghi kết quả của khuôn đó để PLC biết; các khuôn khác vẫn chạy (khuôn chồng: khuôn trên vẫn mở được).
-        /// Khuôn hết lỗi → ghi lại 0 (không được vào). Ghi PLC lỗi thì lần sau thử lại. Chạy mỗi chu kỳ (đầu AutoOpenAsync).
+        /// Khuôn bị lỗi / mất kết nối / chưa rõ mở-đóng (FixtureUnit.Abnormality) → ghi mã ERROR (mặc định 6) vào D1001 khuôn đó;
+        /// hết lỗi → ghi lại 0. Ghi PLC lỗi thì lần sau thử lại. Chạy mỗi chu kỳ (đầu AutoOpenAsync).
         /// </summary>
         private async Task ReportFaultsAsync()
         {
-            // Trên luồng giao diện: mọi khuôn đang bật + lý do bất thường hiện tại
-            var lowers = await OnUiAsync(() => _fixtures().Select(u => (Unit: u, Why: u.Abnormality())).ToList());
-
-            foreach (var (unit, why) in lowers)
+            var units = await OnUiAsync(() => _fixtures().Select(u => (Unit: u, Why: u.Abnormality())).ToList());
+            foreach (var (unit, why) in units)
             {
                 int no = unit.FixtureNo;
                 bool reported = _faultReported.TryGetValue(no, out string? lastWhy);
-
                 if (why != null && !reported)
                 {
-                    // Mới lỗi → báo PLC mã ERROR
                     string? error = await OnUiTaskAsync(() => unit.PublishDoorAsync(DoorSignal.Fault, why));
                     if (error == null)
                     {
@@ -369,7 +536,6 @@ namespace Machine.Fixture
                 }
                 else if (why == null && reported)
                 {
-                    // Hết lỗi → trả thanh ghi về 0 (không được vào); khuôn đã mở lại bình thường thì không ghi đè
                     bool stillFault = await OnUiAsync(() => unit.Door == DoorSignal.Fault);
                     string? error = stillFault ? await OnUiTaskAsync(() => unit.PublishDoorAsync(DoorSignal.Closed, "khuôn hết lỗi")) : null;
                     if (error == null)
@@ -383,21 +549,20 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// Khuôn lỗi riêng: báo PLC 0 (không được vào), đánh dấu lỗi chờ xử lý. Từ giờ app không tự mở / đóng / START khuôn này;
+        /// Khuôn lỗi riêng: hạ bit cho phép vào, báo PLC 0, đánh dấu lỗi chờ xử lý. Từ giờ app không tự mở / đóng / START khuôn này;
         /// các khuôn khác chạy bình thường. Bấm Reset khuôn (sau khi xử lý xong) để dùng lại.
         /// </summary>
         private async Task FaultAsync(FixtureUnit fixture, string reason)
         {
-            // Báo PLC khuôn này 'không được vào' (ghi 0); zero = lỗi nếu báo không được
+            await WriteEnableAsync(fixture.FixtureNo, false, "khuôn lỗi chờ xử lý");
             string? zero = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Closed, "khuôn lỗi chờ xử lý"));
-            // Đánh dấu khuôn 'lỗi chờ xử lý': từ giờ app bỏ qua khuôn này tới khi người bấm Reset khuôn
             await OnUiAsync(() => { fixture.SetAutoFault(reason); return true; });
             _log($"[khuôn - LỖI] Khuôn {fixture.FixtureNo:00} ({fixture.Name}) LỖI CHỜ XỬ LÝ: {reason}." +
                  (zero != null ? $" Chú ý: chưa báo được PLC 'không được vào' ({zero})." : "") +
                  " Các khuôn khác vẫn chạy. Xử lý xong bấm Reset khuôn này.");
         }
 
-        // Lần chạy AutoOpen gần nhất (để chỉ chạy 1 lần / giây)
+        // Lần chạy AutoOpen gần nhất (tối đa ~3 lần / giây)
         private DateTime _lastAutoOpen = DateTime.MinValue;
         // Lý do 'bỏ qua' đã log cho từng khuôn (để không log lặp lại cùng một câu)
         private readonly Dictionary<int, string> _lastSkip = new();
@@ -409,103 +574,133 @@ namespace Machine.Fixture
         /// <summary>Ghi nhật ký một lần cho mỗi lý do (không lặp lại mỗi vòng).</summary>
         private void SkipLog(int no, string reason)
         {
-            // Cùng lý do đã log rồi thì không log lại
             if (_lastSkip.TryGetValue(no, out var old) && old == reason) return;
             _lastSkip[no] = reason;
             _log($"[khuôn] Khuôn {no:00} {reason}");
         }
 
-        /// <summary>Khuôn trống: không có mã đang gắn và không chờ robot gắp ra.</summary>
-        // Khuôn TRỐNG = không có mã đang test và không chờ robot gắp ra
+        /// <summary>Khuôn TRỐNG = không có mã đang test và không chờ robot gắp ra.</summary>
         private bool IsEmpty(FixtureUnit d) => !_jobs.HasJob(d.FixtureNo) && !_jobs.NeedsPickOut(d.FixtureNo);
+
+        /// <summary>Khuôn d có phải khuôn DƯỚI không (có khuôn khác ghi ô 'Dưới' = số khuôn d) — dùng để ưu tiên.</summary>
+        private static bool IsLower(FixtureUnit d, IReadOnlyList<FixtureUnit> all)
+            => all.Any(x => x != d && x.BelowNo > 0 && x.BelowNo == d.FixtureNo);
 
         /// <summary>
         /// Mỗi chu kỳ (tối đa 3 lần / giây):
         ///  0. Báo PLC khuôn lỗi / mất kết nối (mã ERROR), hết lỗi thì trả về 0.
-        ///  1. Khuôn đã test xong: mở (nếu chưa mở) rồi ghi mã kết quả cho robot gắp ra.
-        ///  2. M741 = 1 (robot đang cầm hàng) và chưa có khuôn trống nào đang chờ (đã báo EMPTY): báo EMPTY cho khuôn đang mở sẵn,
-        ///     trống; không có thì mở 1 khuôn trống đang đóng, ƯU TIÊN KHUÔN DƯỚI, rồi báo EMPTY. Không mở được khuôn nào → log.
-        ///     Khuôn đang đóng mà bit có hàng PLC = 1 (có hàng nhưng không có mã) thì không mở làm khuôn trống.
-        /// Mọi mã khác 0 chỉ ghi SAU khi khuôn đã mở (OPEN_OK). Khóa an toàn chặn thì chờ, ghi nhật ký một lần; lỗi thì nghỉ 30 giây.
+        ///  1. Khuôn đã test xong: mở (theo luật trên / dưới) rồi ghi mã kết quả (2–5) vào D1001.
+        ///  2. M741 = 1 (robot đang cầm hàng): mở MỌI khuôn trống đang đóng mở được theo luật trên / dưới (ưu tiên khuôn dưới).
+        ///     Khuôn đang đóng, không có mã mà bit có hàng PLC = 1 thì không mở.
+        ///  3. Bit cho phép vào: giữ / hạ bit đang bật; chưa có bit nào thì bật cho 1 khuôn (M741 = 1: khuôn trống; = 0: khuôn test xong).
+        /// L1001 = 1: bỏ bước 1, 2 (không mở) và không bật bit mới.
         /// </summary>
         private async Task AutoOpenAsync(CancellationToken ct)
         {
-            // Chạy tối đa ~3 lần mỗi giây
             if ((DateTime.Now - _lastAutoOpen).TotalMilliseconds < 300) return;
             _lastAutoOpen = DateTime.Now;
 
-            // 0. Khuôn lỗi / mất kết nối → báo PLC mã ERROR; hết lỗi → trả về 0
             await ReportFaultsAsync();
 
-            // Trên luồng giao diện: chia các khuôn thành nhóm
-            var (takeOut, waitingEmpty, openUnpublished, closedEmpty) = await OnUiAsync(() =>
+            var (takeOut, closedEmpty) = await OnUiAsync(() =>
             {
-                var jobs = _jobs;
                 var enabled = _fixtures();
-                // Chỉ xét khuôn còn kết nối, không lỗi chờ xử lý
                 var all = enabled.Where(d => d.IsConnected && d.AutoFault == null).OrderBy(d => d.FixtureNo).ToList();
-                // Khuôn đã TEST XONG, chưa mở / chưa báo mã kết quả
-                var take = all.Where(d => jobs.NeedsPickOut(d.FixtureNo) && !(d.IsOpen == true && d.Door == DoorSignal.Results)).ToList();
-                // Đã có khuôn trống đang mở và đã báo EMPTY (đang chờ robot bỏ hàng) chưa
-                bool waiting = all.Any(d => d.IsOpen == true && d.Door == DoorSignal.Empty && IsEmpty(d));
-                // Khuôn đang MỞ, trống, chưa báo EMPTY
-                var openUnpub = all.Where(d => d.IsOpen == true && IsEmpty(d) && d.Door == DoorSignal.Closed).ToList();
-                // Khuôn đang ĐÓNG, trống: ưu tiên KHUÔN DƯỚI (có khuôn khác ghi ô 'Dưới' = số khuôn này), rồi theo số khuôn
+                // Khuôn đã TEST XONG, chưa mở / chưa báo mã kết quả (ưu tiên khuôn dưới)
+                var take = all.Where(d => _jobs.NeedsPickOut(d.FixtureNo) && !(d.IsOpen == true && d.Door == DoorSignal.Results))
+                              .OrderByDescending(d => IsLower(d, enabled)).ThenBy(d => d.FixtureNo).ToList();
+                // Khuôn đang ĐÓNG, trống (ưu tiên khuôn dưới)
                 var closed = all.Where(d => d.IsOpen == false && IsEmpty(d))
-                                .OrderByDescending(d => enabled.Any(x => x != d && x.BelowNo > 0 && x.BelowNo == d.FixtureNo))
-                                .ThenBy(d => d.FixtureNo)
-                                .ToList();
-                return (take, waiting, openUnpub, closed);
+                                .OrderByDescending(d => IsLower(d, enabled)).ThenBy(d => d.FixtureNo).ToList();
+                return (take, closed);
             });
 
-            // 1. Mở từng khuôn đã test xong (nếu chưa mở) rồi ghi MÃ KẾT QUẢ (2–5) cho robot gắp ra
-            foreach (var d in takeOut)
+            // 1. Mở khuôn đã test xong rồi ghi MÃ KẾT QUẢ (2–5)
+            if (!_paused)
             {
-                ct.ThrowIfCancellationRequested();
-                bool isOpen = await OnUiAsync(() => d.IsOpen == true);
-                if (isOpen || await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra"))
-                    await PublishAsync(d, DoorSignal.Results, "đã test xong, robot gắp ra");
-            }
-
-            // 2. Robot đang cầm hàng (M741)? Không đặt bit / bit = 0 / đã có khuôn trống đang chờ → không mở thêm
-            if (_holdingBit.Length == 0 || _plc == null) return;
-            bool holding;
-            try { holding = await _plc.ReadBitAsync(_holdingBit, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                NoteHolding($"[khuôn - LỖI] Không đọc được bit robot cầm hàng {_holdingBit}: {ex.Message}");
-                return;
-            }
-            if (!holding || waitingEmpty) { _holdingNote = null; return; }
-
-            // 2a. Khuôn đang mở sẵn, trống → chỉ cần báo EMPTY
-            foreach (var d in openUnpublished)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (await PublishAsync(d, DoorSignal.Empty, "robot đang cầm hàng, khuôn đang mở, trống")) { _holdingNote = null; return; }
-            }
-            // 2b. Mở 1 khuôn trống đang đóng (ưu tiên khuôn dưới; khóa an toàn chặn thì thử khuôn kế tiếp)
-            foreach (var d in closedEmpty)
-            {
-                ct.ThrowIfCancellationRequested();
-                // Khuôn đóng, không có mã mà PLC báo CÓ hàng → bất thường, không mở
-                var (goods, _) = await OnUiTaskAsync(() => d.ReadPlcGoodsAsync());
-                if (goods == true)
+                foreach (var d in takeOut)
                 {
-                    SkipLog(d.FixtureNo, "đang đóng, không có mã nhưng bit có hàng PLC = 1: không mở làm khuôn trống, cần kiểm tra.");
-                    continue;
+                    ct.ThrowIfCancellationRequested();
+                    bool isOpen = await OnUiAsync(() => d.IsOpen == true);
+                    if (isOpen || await TryOpenAsync(d, "đã test xong, mở cho robot gắp ra"))
+                        await PublishAsync(d, DoorSignal.Results, "đã test xong, robot gắp ra");
                 }
-                if (await TryOpenAsync(d, "trống, robot đang cầm hàng: mở cho robot bỏ hàng vào")
-                    && await PublishAsync(d, DoorSignal.Empty, "đã mở, trống, robot đang cầm hàng"))
+            }
+
+            // 2. Robot đang cầm hàng (M741)?
+            bool holding = false;
+            if (_holdingBit.Length > 0)
+            {
+                try { holding = await _plc.ReadBitAsync(_holdingBit, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _holdingNote = null;
+                    NoteHolding($"[khuôn - LỖI] Không đọc được bit robot cầm hàng {_holdingBit}: {ex.Message}");
                     return;
                 }
             }
-            // Không mở được khuôn trống nào → báo trên app (log một lần cho tới khi tình trạng đổi)
-            NoteHolding(closedEmpty.Count == 0 && openUnpublished.Count == 0
-                ? $"[khuôn - LỖI] Robot đang cầm hàng ({_holdingBit} = 1) nhưng không có khuôn trống nào (đang kết nối, không lỗi)."
-                : $"[khuôn - LỖI] Robot đang cầm hàng ({_holdingBit} = 1) nhưng chưa mở được khuôn trống nào (xem lý do từng khuôn ở trên).");
+            if (holding && !_paused)
+            {
+                foreach (var d in closedEmpty)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    // Khuôn đóng, không có mã mà PLC báo CÓ hàng → bất thường, không mở
+                    var (goods, _) = await OnUiTaskAsync(() => d.ReadPlcGoodsAsync());
+                    if (goods == true)
+                    {
+                        SkipLog(d.FixtureNo, "đang đóng, không có mã nhưng bit có hàng PLC = 1: không mở làm khuôn trống, cần kiểm tra.");
+                        continue;
+                    }
+                    // Mở được thì đánh dấu 'mở, trống' trên app (KHÔNG ghi mã EMPTY xuống D1001)
+                    if (await TryOpenAsync(d, "trống, robot đang cầm hàng: mở cho robot bỏ hàng vào"))
+                        await OnUiAsync(() => { d.MarkDoor(DoorSignal.Empty, "đã mở, trống"); return true; });
+                }
+            }
+
+            // 3. Bit cho phép vào
+            await UpdateEnableAsync(holding);
+        }
+
+        /// <summary>
+        /// Bit cho phép vào (mỗi lúc chỉ 1 bit = 1):
+        ///  - Đang bật cho một khuôn: khuôn đó không còn mở bình thường (đóng, lỗi, mất kết nối, lỗi chờ xử lý) → hạ; còn lại giữ nguyên.
+        ///  - Chưa bật bit nào (và không tạm dừng): M741 = 1 → khuôn TRỐNG đang mở; M741 = 0 → khuôn ĐÃ TEST XONG đang mở (đã ghi mã kết quả).
+        ///    Ưu tiên khuôn dưới, rồi số khuôn nhỏ.
+        /// </summary>
+        private async Task UpdateEnableAsync(bool holding)
+        {
+            if (_enableBase == null) return;
+
+            if (_enabledNo is int current)
+            {
+                string? invalid = await OnUiAsync(() =>
+                {
+                    var d = _fixtures().FirstOrDefault(x => x.FixtureNo == current);
+                    if (d == null) return "khuôn không còn bật";
+                    if (d.IsOpen != true) return "khuôn không còn mở";
+                    return d.Abnormality();
+                });
+                if (invalid != null) await WriteEnableAsync(current, false, invalid);
+                return;
+            }
+            if (_paused) return;
+
+            var (candidate, anyEmptyOpen) = await OnUiAsync(() =>
+            {
+                var enabled = _fixtures();
+                var ready = enabled.Where(d => d.IsOpen == true && d.Abnormality() == null).ToList();
+                var empty = ready.Where(d => IsEmpty(d) && d.Door != DoorSignal.Results).ToList();
+                var pool = holding ? empty : ready.Where(d => _jobs.NeedsPickOut(d.FixtureNo) && d.Door == DoorSignal.Results).ToList();
+                var pick = pool.OrderByDescending(d => IsLower(d, enabled)).ThenBy(d => d.FixtureNo).FirstOrDefault();
+                return (pick, empty.Count > 0);
+            });
+
+            if (candidate != null)
+            {
+                await WriteEnableAsync(candidate.FixtureNo, true, holding ? "robot đang cầm hàng, khuôn trống đã mở" : "khuôn đã test xong, đã mở");
+                _holdingNote = null;
+            }
+            else if (holding && !anyEmptyOpen)
+                NoteHolding($"[khuôn - LỖI] Robot đang cầm hàng ({_holdingBit} = 1) nhưng chưa có khuôn trống nào mở được (xem lý do từng khuôn ở trên).");
         }
 
         /// <summary>Ghi log về bit robot cầm hàng một lần (không lặp lại mỗi chu kỳ).</summary>
@@ -516,35 +711,25 @@ namespace Machine.Fixture
             _log(text);
         }
 
-        /// <summary>Báo tín hiệu cửa khuôn cho PLC. Lỗi: ghi nhật ký, cố báo 0, nghỉ 30 giây với khuôn này. true = đã báo.</summary>
+        /// <summary>Ghi mã cửa khuôn cho PLC (D1001...). Lỗi: ghi nhật ký, cố báo 0, nghỉ 30 giây với khuôn này. true = đã báo.</summary>
         private async Task<bool> PublishAsync(FixtureUnit d, DoorSignal door, string why)
         {
-            // Khuôn vừa lỗi báo PLC: chưa hết 30 giây nghỉ thì bỏ qua
             int no = d.FixtureNo;
             if (_retryAt.TryGetValue(no, out var until) && DateTime.Now < until) return false;
-
-            // Ghi mã cửa khuôn xuống PLC (D1001...): 1 EMPTY, 2–5 kết quả, 0 không được vào
             string? error = await OnUiTaskAsync(() => d.PublishDoorAsync(door, why));
-            // Ghi được: xóa thời gian nghỉ, trả true
             if (error == null) { _retryAt.Remove(no); return true; }
-
-            // Ghi lỗi: nghỉ 30 giây với khuôn này, cố báo 0 (không được vào), trả false
             _retryAt[no] = DateTime.Now.AddSeconds(30);
             _log($"[khuôn - LỖI] Khuôn {no:00}: không báo được PLC ({error}), thử lại sau 30 giây.");
             await OnUiTaskAsync(() => d.PublishDoorAsync(DoorSignal.Closed, "báo PLC lỗi"));
             return false;
         }
 
-        /// <summary>Thử mở một khuôn (vd để robot gắp hàng / bỏ hàng). Bị khóa an toàn chặn, hoặc đang chờ thử lại sau lỗi, thì không mở và trả false.</summary>
+        /// <summary>Thử mở một khuôn. Bị khóa an toàn chặn (luật trên / dưới...), hoặc đang chờ thử lại sau lỗi, thì không mở và trả false.</summary>
         private async Task<bool> TryOpenAsync(FixtureUnit d, string why)
         {
             int no = d.FixtureNo;
-            // Khuôn vừa lỗi mở: chưa hết 30 giây nghỉ thì bỏ qua
             if (_retryAt.TryGetValue(no, out var until) && DateTime.Now < until) return false;
-
-            // Hỏi khóa an toàn: khuôn này có được mở lúc này không (null = được)
             string? reason = await OnUiAsync(() => d.WhyCannotOpen());
-            // Bị chặn: log lý do (một lần cho mỗi lý do) rồi thôi, lần sau thử lại
             if (reason != null)
             {
                 if (!_lastSkip.TryGetValue(no, out var old) || old != reason)
@@ -554,17 +739,14 @@ namespace Machine.Fixture
                 }
                 return false;
             }
-
             _lastSkip.Remove(no);
             _log($"[khuôn] Khuôn {no:00} {why}.");
-            // Gửi lệnh MỞ (tự động, qua khóa an toàn) và chờ khuôn báo đã mở; null = đã mở
             string? error = await OnUiTaskAsync(async () =>
             {
                 if (d.IsOpen == true) return (string?)null;
                 await d.RunCommandAsync(FixtureCommand.Open, automatic: true);
                 return d.IsOpen == true ? null : (string.IsNullOrWhiteSpace(d.Message) ? "khuôn không đổi trạng thái" : d.Message);
             });
-            // Mở lỗi: nghỉ 30 giây với khuôn này
             if (error != null)
             {
                 _retryAt[no] = DateTime.Now.AddSeconds(30);
@@ -576,52 +758,53 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// Khi bật tự động (robot phải ở vị trí an toàn, không nằm trong khuôn nào):
-        ///  1. Báo 0 cho mọi slot mọi khuôn: robot không vào đâu cho tới khi app xác nhận khuôn mở.
-        ///  2. Hỏi STATE từng khuôn (B / P / F... cập nhật mã đang test / kết quả cũ).
-        ///  3. ĐÓNG TẤT CẢ khuôn, có hàng hay không (bỏ qua khóa "chỉ đóng khi có hàng"); khuôn đang lỗi chờ xử lý thì không đụng.
-        ///     Sau đó vòng tự mở mở lần lượt khuôn nào cần.
+        /// Khi bật tự động:
+        ///  1. Hạ mọi bit cho phép vào (M1161...) và ghi 0 vào D1001 mọi khuôn: robot không vào đâu cho tới khi app bật lại.
+        ///  2. Hỏi STATE từng khuôn (biết đang mở / đóng, mã đang test / kết quả cũ).
+        ///  3. KHÔNG đóng tất cả. Chỉ sửa chỗ sai luật khuôn chồng: khuôn trên và khuôn dưới CÙNG mở → đóng khuôn trên.
+        ///     Sau đó vòng chính tự mở / bật bit theo luật.
         /// </summary>
         private async Task StartupAsync(CancellationToken ct)
         {
-            // Bước 1: báo mọi khuôn 'không được vào' (ghi 0)
+            await LowerAllEnableAsync("bật tự động");
             await PublishAllClosedAsync("bật tự động");
+            try { await UpdatePauseAsync(ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Đọc {_pauseBit}: {ex.Message}"); }
 
-            // Lấy danh sách khuôn đang bật
             var list = await OnUiAsync(() => _fixtures().ToList());
-            // Bước 2: hỏi STATE từng khuôn để biết khuôn nào đang test / test xong (khớp lại với hàng đợi đã lưu)
             foreach (var d in list)
             {
                 ct.ThrowIfCancellationRequested();
-                // Khuôn chưa kết nối: bỏ qua
                 if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
-                try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d)); }       // hỏi STATE; trả lời B/P/R cập nhật mã đang test
+                try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d)); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
             }
 
-            // Bước 3: ĐÓNG TẤT CẢ khuôn (có hàng hay không), trừ khuôn mất kết nối / đang lỗi chờ xử lý
-            foreach (var d in list)
+            // Khuôn chồng cùng mở (sai luật) → đóng khuôn TRÊN
+            foreach (var upper in list)
             {
                 ct.ThrowIfCancellationRequested();
-                var (connected, fault) = await OnUiAsync(() => (d.IsConnected, d.AutoFault));
-                if (!connected) continue;
-                if (fault != null) { _log($"[khuôn] Khuôn {d.FixtureNo:00} đang lỗi chờ xử lý ({fault}): không đóng / mở. Xử lý xong bấm Reset."); continue; }
+                var lower = await OnUiAsync(() => upper.BelowNo > 0 && upper.IsOpen == true && upper.IsConnected && upper.AutoFault == null
+                    ? list.FirstOrDefault(x => x != upper && x.FixtureNo == upper.BelowNo && x.IsOpen == true && x.IsConnected)
+                    : null);
+                if (lower == null) continue;
+                _log($"[khuôn] Khuôn trên {upper.FixtureNo:00} và khuôn dưới {lower.FixtureNo:00} cùng đang mở (sai luật khuôn chồng): đóng khuôn trên.");
+                await WaitUnpausedAsync($"Khuôn {upper.FixtureNo:00} cần đóng", ct);
+                await CloseWithRetryAsync(upper, automatic: false, "khuôn chồng cùng mở lúc bật tự động", ct);
+            }
 
-                // Chờ khuôn rảnh rồi gửi lệnh ĐÓNG
-                await OnUiTaskAsync(async () => { await d.WaitIdleAsync(); await d.RunCommandAsync(FixtureCommand.Close); });
-                // Kiểm tra đã đóng chưa để ghi log
-                bool closed = await OnUiAsync(() => d.IsOpen == false);
-                _log(closed ? $"[khuôn] Khuôn {d.FixtureNo:00}: đã đóng khi bật tự động."
-                            : $"[khuôn - LỖI] Khuôn {d.FixtureNo:00}: đóng lúc bật không được ({d.Message}), trạng thái chưa rõ.");
+            foreach (var d in list)
+            {
+                var (no, open) = await OnUiAsync(() => (d.FixtureNo, d.IsOpen));
+                _log($"[khuôn] Khuôn {no:00} lúc bật tự động: {(open == true ? "đang MỞ" : open == false ? "đang ĐÓNG" : "chưa rõ")}.");
             }
         }
 
-        /// <summary>Báo 0 ("không được vào") cho mọi khuôn đang bật. Không ném lỗi.</summary>
+        /// <summary>Báo 0 ("không được vào") vào D1001 cho mọi khuôn đang bật. Không ném lỗi.</summary>
         private async Task PublishAllClosedAsync(string why)
         {
             try
             {
-                // Lấy danh sách khuôn rồi ghi 0 (không được vào) cho từng khuôn; lỗi khuôn nào thì log khuôn đó
                 var list = await OnUiAsync(() => _fixtures().ToList());
                 foreach (var d in list)
                 {
@@ -636,7 +819,6 @@ namespace Machine.Fixture
         private async Task<T> OnUiTaskAsync<T>(Func<Task<T>> f)
         {
             T result = default!;
-            // Đưa việc f sang luồng sở hữu khuôn (giao diện), chờ chạy xong và lấy kết quả
             await _onOwner(async () => result = await f());
             return result;
         }

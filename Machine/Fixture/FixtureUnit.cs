@@ -777,8 +777,31 @@ namespace Machine.Fixture
             int have = r.Slots.Count(x => x);
             SensorText = have == 0 ? "Không có hàng" : have == r.Slots.Length ? "Có hàng" : $"Có hàng {have}/{r.Slots.Length}";
             SetMessage($"CHECKSENSOR: {SensorText} ({reply})");
-            // So với bit có hàng PLC; khác nhau thì log cảnh báo và DÙNG GIÁ TRỊ PLC
+            // Lưu kết quả cho CheckSensorAsync (chạy tự động tự so và hỏi người, không so ở đây)
+            _lastSensor = r.Slots;
+            if (_sensorQuery) return;
+            // Bấm tay: so với bit có hàng PLC; khác nhau thì log cảnh báo và DÙNG GIÁ TRỊ PLC
             _ = ComparePlcGoodsAsync(r.Slots);
+        }
+
+        // Kết quả CHECKSENSOR gần nhất (có hàng từng slot); null = chưa có trả lời
+        private bool[]? _lastSensor;
+        // true = đang gửi CHECKSENSOR cho chạy tự động (CheckSensorAsync): không tự so với PLC
+        private bool _sensorQuery;
+
+        /// <summary>
+        /// Gửi CHECKSENSOR (chạy tự động) và chờ trả lời. Trả về (true = có hàng ở ít nhất một slot / false = trống, null)
+        /// hoặc (null, lý do) khi khuôn không trả lời / trả lời sai mẫu. Không so với bit có hàng PLC (người gọi tự so).
+        /// </summary>
+        public async Task<(bool? HasGoods, string? Error)> CheckSensorAsync()
+        {
+            _lastSensor = null;
+            _sensorQuery = true;
+            try { await RunCommandAsync(FixtureCommand.CheckSensor, automatic: true); }
+            finally { _sensorQuery = false; }
+            if (_lastSensor is not { } slots)
+                return (null, string.IsNullOrWhiteSpace(Message) ? "khuôn không trả lời CHECKSENSOR" : Message);
+            return (slots.Any(x => x), null);
         }
 
         /// <summary>
@@ -941,10 +964,10 @@ namespace Machine.Fixture
             return back == code ? null : $"ghi {address} = {code} nhưng đọc lại được {back}";
         }
 
-        // ---------- Bit có hàng (PLC báo; app chỉ ghi 0 khi robot gắp hàng ra - WritePlcGoodsAsync) ----------
+        // ---------- Bit có hàng (PLC báo, app CHỈ ĐỌC) ----------
 
         /// <summary>
-        /// Đọc bit có hàng của từng slot (mặc định M1001...) do PLC báo (app chỉ hạ về 0 khi robot gắp ra, xem WritePlcGoodsAsync).
+        /// Đọc bit có hàng của từng slot (mặc định M1001...) do PLC báo; app không bao giờ ghi bit này.
         /// Cập nhật slot.HasSample. Trả về (true = có hàng ở ít nhất một slot / false = trống, null) hoặc (null, lý do).
         /// </summary>
         public async Task<(bool? HasGoods, string? Error)> ReadPlcGoodsAsync()
@@ -963,40 +986,6 @@ namespace Machine.Fixture
         }
 
         /// <summary>Đọc bit có hàng từng slot từ PLC. Không ghi gì.</summary>
-        /// <summary>
-        /// Ghi bit có hàng (M100x...) của mọi slot khuôn này xuống PLC rồi đọc lại; cập nhật slot.HasSample.
-        /// Dùng khi robot gắp hàng ra (hạ về 0). null = ổn, ngược lại là lý do lỗi.
-        /// </summary>
-        public async Task<string?> WritePlcGoodsAsync(bool hasGoods, string why)
-        {
-            try
-            {
-                var plc = _manager.PlcFor(Config);
-                if (plc == null) return "chưa có PLC kết nối";
-                // Địa chỉ bit có hàng của từng slot (ô HasSampleBit, vd M1001 → M1001, M1002...)
-                var addresses = SlotAddressing.Resolve(Config.GetString("HasSampleBit"), _slots.Count, out string? warning);
-                var parts = new List<string>();
-                for (int i = 0; i < addresses.Length; i++)
-                {
-                    if (addresses[i] is not { } a)
-                        return $"slot {i + 1} chưa có bit có hàng" + (warning != null ? $" ({warning})" : "");
-                    // Ghi rồi đọc lại để chắc PLC đã nhận
-                    await plc.WriteBitAsync(a, hasGoods);
-                    if (await plc.ReadBitAsync(a) != hasGoods)
-                        return $"ghi {a} = {(hasGoods ? 1 : 0)} nhưng đọc lại khác (PLC có thể đang tự điều khiển bit này)";
-                    _slots[i].HasSample = hasGoods;
-                    parts.Add($"{a} = {(hasGoods ? 1 : 0)}");
-                }
-                ReportPlc($"Ghi bit có hàng ({why}): {string.Join(", ", parts)}");
-                Notify();
-                return null;
-            }
-            catch (Exception ex)
-            {
-                return "lỗi ghi bit có hàng: " + ex.Message;
-            }
-        }
-
         private async Task<(bool[]? Bits, string? Error)> ReadPlcSampleBitsAsync()
         {
             try

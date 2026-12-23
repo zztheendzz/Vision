@@ -61,7 +61,7 @@ namespace UI.Run
             // Tín hiệu cửa app đang báo PLC qua D1001
             SignalText = u.Door switch
             {
-                DoorSignal.Empty => "PLC: trống, chờ bỏ hàng (EMPTY)",
+                DoorSignal.Empty => "Mở, trống, chờ bỏ hàng (D1001 = 0)",
                 DoorSignal.Results => "PLC: có kết quả, chờ gắp ra",
                 DoorSignal.Fault => "PLC: đã báo LỖI (mã ERROR)",
                 _ => "PLC: không được vào (0)",
