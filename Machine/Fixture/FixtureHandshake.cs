@@ -77,8 +77,8 @@ namespace Machine.Fixture
         private int? _enabledNo;
         // Đang tạm dừng vì L1001 = 1
         private bool _paused;
-        // Câu log 'robot cầm hàng mà chưa mở được khuôn trống' đã ghi gần nhất (để không log lặp)
-        private string? _holdingNote;
+        // Câu log đã ghi gần nhất theo từng khóa (LogOnce): cùng khóa, cùng câu thì không ghi lại
+        private readonly Dictionary<string, string> _notes = new();
 
         // Bắn ra khi vòng bắt tay tự dừng vì lỗi (mất PLC...): vòng tự động nghe sự kiện này để dừng cả máy
         public event Action<string>? Stopped;
@@ -143,7 +143,7 @@ namespace Machine.Fixture
             _pollMs = GroupInt("Hs.PollMs", 50, 10, 1000);
             _enabledNo = null;
             _paused = false;
-            _holdingNote = null;
+            _notes.Clear();
 
             if (_pickedBit.Length > 0 && string.Equals(_pickedBit, placed, StringComparison.OrdinalIgnoreCase))
                 return $"Bit robot bỏ hàng (Hs.PlacedBit) và bit robot gắp ra (Hs.PickedBit) cùng là {placed}. Mặc định: bỏ hàng = M739, gắp ra = M740, cầm hàng = M741.";
@@ -237,53 +237,50 @@ namespace Machine.Fixture
                 : $"[khuôn] {_pauseBit} = 0: chạy tiếp đóng / mở khuôn.");
         }
 
-        /// <summary>Chờ tới khi L1001 = 0 (không giới hạn thời gian). Đọc lỗi thì thử lại.</summary>
-        private async Task WaitUnpausedAsync(string what, CancellationToken ct)
+        /// <summary>
+        /// Chờ chung (không giới hạn thời gian): gọi waitReason mỗi chu kỳ; null = đạt, thoát; khác null = câu lý do còn chờ
+        /// (ghi log một lần cho tới khi câu đổi). Tắt tự động thì thoát (ném OperationCanceledException).
+        /// </summary>
+        private async Task WaitUntilAsync(string key, Func<Task<string?>> waitReason, CancellationToken ct)
         {
-            if (_pauseBit.Length == 0) return;
-            bool noted = false;
-            while (true)
+            try
+            {
+                while (await waitReason() is { } why)
+                {
+                    LogOnce(key, why);
+                    await Task.Delay(Math.Max(_pollMs, 100), ct);
+                }
+            }
+            finally { ClearNote(key); }
+        }
+
+        /// <summary>Chờ tới khi L1001 = 0 (không giới hạn thời gian). Đọc lỗi thì thử lại.</summary>
+        private Task WaitUnpausedAsync(string what, CancellationToken ct)
+        {
+            if (_pauseBit.Length == 0) return Task.CompletedTask;
+            return WaitUntilAsync("pause", async () =>
             {
                 try { await UpdatePauseAsync(ct); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Đọc {_pauseBit}: {ex.Message}"); }
-                if (!_paused) return;
-                if (!noted) { _log($"[khuôn] {what}: chờ {_pauseBit} về 0 mới đóng."); noted = true; }
-                await Task.Delay(Math.Max(_pollMs, 100), ct);
-            }
+                catch (Exception ex) when (ex is not OperationCanceledException) { return $"[khuôn - LỖI] {what}: đọc {_pauseBit} lỗi ({ex.Message}), thử lại."; }
+                return _paused ? $"[khuôn] {what}: chờ {_pauseBit} về 0 mới đóng." : null;
+            }, ct);
         }
 
         /// <summary>
         /// Chờ robot lên cao: Z hiện tại (đọc trực tiếp từ robot đang kết nối) > Hs.SafeZ. Không giới hạn thời gian;
         /// chưa kết nối robot / đọc lỗi thì chờ tiếp (ghi log một lần). Tắt tự động thì thoát.
         /// </summary>
-        private async Task WaitSafeZAsync(int no, CancellationToken ct)
+        private Task WaitSafeZAsync(int no, CancellationToken ct)
         {
-            if (!_useZ) return;
-            string? note = null;
-            void Note(string text)
-            {
-                if (text == note) return;
-                note = text;
-                _log(text);
-            }
-            while (true)
+            if (!_useZ) return Task.CompletedTask;
+            return WaitUntilAsync("z", async () =>
             {
                 var robot = _manager.ConnectedRobots().FirstOrDefault();
-                if (robot.Driver == null)
-                    Note($"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...");
-                else
-                {
-                    var p = await robot.Driver.GetCurrentPointAsync(ct);
-                    if (!p.Ok) Note($"[khuôn - LỖI] Khuôn {no:00}: không đọc được vị trí robot ({p.Error}), chờ...");
-                    else if (p.Point.Z > _safeZ)
-                    {
-                        if (note != null) _log($"[khuôn] Khuôn {no:00}: robot đã lên Z = {p.Point.Z:0.##} > {_safeZ}.");
-                        return;
-                    }
-                    else Note($"[khuôn] Khuôn {no:00}: chờ robot lên Z > {_safeZ} (đang Z = {p.Point.Z:0.##}) mới đóng.");
-                }
-                await Task.Delay(Math.Max(_pollMs, 100), ct);
-            }
+                if (robot.Driver == null) return $"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...";
+                var p = await robot.Driver.GetCurrentPointAsync(ct);
+                if (!p.Ok) return $"[khuôn - LỖI] Khuôn {no:00}: không đọc được vị trí robot ({p.Error}), chờ...";
+                return p.Point.Z > _safeZ ? null : $"[khuôn] Khuôn {no:00}: chờ robot lên Z > {_safeZ} mới đóng.";
+            }, ct);
         }
 
         // =====================================================================
@@ -427,7 +424,7 @@ namespace Machine.Fixture
 
             if (await LowerEnableForAsync(no, "robot đã gắp hàng ra") is { } enableError) return enableError;
 
-            _lastSkip.Remove(no);
+            ClearNote(FixtureKey(no));
             // Gỡ bản ghi mã đã xong; khuôn thành khuôn trống
             _jobs.OnPickedOut(no);
             _log($"[khuôn] {_pickedBit}=1 → robot đã gắp hàng ra khỏi khuôn {no:00} ({fixture.Name}): đã hạ {_pickedBit}.");
@@ -564,20 +561,27 @@ namespace Machine.Fixture
 
         // Lần chạy AutoOpen gần nhất (tối đa ~3 lần / giây)
         private DateTime _lastAutoOpen = DateTime.MinValue;
-        // Lý do 'bỏ qua' đã log cho từng khuôn (để không log lặp lại cùng một câu)
-        private readonly Dictionary<int, string> _lastSkip = new();
         // Khuôn vừa lỗi mở / báo PLC: không thử lại trước thời điểm này (nghỉ 30 giây)
         private readonly Dictionary<int, DateTime> _retryAt = new();
         // Khuôn đang được báo PLC mã ERROR: số khuôn → lý do đã báo
         private readonly Dictionary<int, string> _faultReported = new();
 
-        /// <summary>Ghi nhật ký một lần cho mỗi lý do (không lặp lại mỗi vòng).</summary>
-        private void SkipLog(int no, string reason)
+        /// <summary>Ghi log một lần theo khóa: cùng khóa mà câu không đổi thì không ghi lại (tránh log lặp mỗi chu kỳ).</summary>
+        private void LogOnce(string key, string text)
         {
-            if (_lastSkip.TryGetValue(no, out var old) && old == reason) return;
-            _lastSkip[no] = reason;
-            _log($"[khuôn] Khuôn {no:00} {reason}");
+            if (_notes.TryGetValue(key, out var old) && old == text) return;
+            _notes[key] = text;
+            _log(text);
         }
+
+        /// <summary>Xóa câu đã nhớ của khóa: lần sau cùng câu đó lại được ghi.</summary>
+        private void ClearNote(string key) => _notes.Remove(key);
+
+        /// <summary>Khóa LogOnce của một khuôn (lý do bỏ qua / chưa mở được).</summary>
+        private static string FixtureKey(int no) => $"khuôn {no}";
+
+        /// <summary>Ghi log một lần lý do bỏ qua của khuôn no.</summary>
+        private void SkipLog(int no, string reason) => LogOnce(FixtureKey(no), $"[khuôn] Khuôn {no:00} {reason}");
 
         /// <summary>Khuôn TRỐNG = không có mã đang test và không chờ robot gắp ra.</summary>
         private bool IsEmpty(FixtureUnit d) => !_jobs.HasJob(d.FixtureNo) && !_jobs.NeedsPickOut(d.FixtureNo);
@@ -697,19 +701,14 @@ namespace Machine.Fixture
             if (candidate != null)
             {
                 await WriteEnableAsync(candidate.FixtureNo, true, holding ? "robot đang cầm hàng, khuôn trống đã mở" : "khuôn đã test xong, đã mở");
-                _holdingNote = null;
+                ClearNote("holding");
             }
             else if (holding && !anyEmptyOpen)
                 NoteHolding($"[khuôn - LỖI] Robot đang cầm hàng ({_holdingBit} = 1) nhưng chưa có khuôn trống nào mở được (xem lý do từng khuôn ở trên).");
         }
 
         /// <summary>Ghi log về bit robot cầm hàng một lần (không lặp lại mỗi chu kỳ).</summary>
-        private void NoteHolding(string text)
-        {
-            if (text == _holdingNote) return;
-            _holdingNote = text;
-            _log(text);
-        }
+        private void NoteHolding(string text) => LogOnce("holding", text);
 
         /// <summary>Ghi mã cửa khuôn cho PLC (D1001...). Lỗi: ghi nhật ký, cố báo 0, nghỉ 30 giây với khuôn này. true = đã báo.</summary>
         private async Task<bool> PublishAsync(FixtureUnit d, DoorSignal door, string why)
@@ -732,14 +731,10 @@ namespace Machine.Fixture
             string? reason = await OnUiAsync(() => d.WhyCannotOpen());
             if (reason != null)
             {
-                if (!_lastSkip.TryGetValue(no, out var old) || old != reason)
-                {
-                    _lastSkip[no] = reason;
-                    _log($"[khuôn] Khuôn {no:00} {why} nhưng chưa mở được: {reason}");
-                }
+                SkipLog(no, $"{why} nhưng chưa mở được: {reason}");
                 return false;
             }
-            _lastSkip.Remove(no);
+            ClearNote(FixtureKey(no));
             _log($"[khuôn] Khuôn {no:00} {why}.");
             string? error = await OnUiTaskAsync(async () =>
             {
