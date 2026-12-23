@@ -228,11 +228,8 @@ namespace Communication.Common.Config
                     WhenMitsubishi(Int(KeyTimeoutMs, "Timeout (ms)", 3000, 100, 60000, "Kết nối")),
                     Int("PollMs", "Poll (ms)", 20, 1, 60000, "Kết nối"),
                     Bool("UseAxis", "Dùng trục", false, "Kết nối"),
-                    // Tự động: PLC bật bit chụp = 1 (rồi bắn trigger cứng) → app chờ ảnh, hạ bit chụp về 0, đọc FOV,
-                    // xử lý, ghi bit OK / NG RIÊNG của FOV đó (khai trong bảng FOV). Bit OK / NG là tín hiệu xong; PLC tự hạ.
-                    Addr("CaptureBit", "Bit báo chụp ảnh (PLC bật 1, app hạ 0)", "M310"),
-                    Int("ImageWaitMs", "Chờ ảnh sau bit chụp (ms)", 2000, 100, 60000, "Kết nối",
-                        "Bit chụp = 1 mà quá chừng này ms không có ảnh: app hạ bit chụp, hiện thông báo, không ghi kết quả"),
+                    // Tự động: PLC ghi FOV rồi bắn trigger cứng → camera có ảnh → app đọc FOV, xử lý,
+                    // ghi bit OK / NG RIÊNG của FOV đó (khai trong bảng FOV). Bit OK / NG là tín hiệu xong; PLC tự hạ.
                     Addr("FovReg", "Thanh ghi FOV", "D600"),
                     Addr("RobotLostBit", "Bit báo mất kết nối robot (1 = mất)", ""),
                     Addr("CameraLostBit", "Bit báo mất kết nối camera (1 = mất)", ""),
@@ -291,8 +288,8 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                         "Lệnh gửi tới tất cả địa chỉ để hỏi khuôn. Mặc định ASK, đổi được theo khuôn của bạn."),
                     Int("Scan.Port", "Quét khuôn – cổng", 9999, 1, 65535, "Quét khuôn", "Cổng của khuôn để hỏi. Mặc định 9999."),
                     Choice("Scan.Method", "Quét khuôn – cách gửi", ScanTcp, new[] { ScanTcp, ScanUdp }, "Quét khuôn"),
-                    Txt("Scan.Range", "Quét khuôn – dải IP", "", "Quét khuôn",
-                        "Ví dụ 10.153.66.1-254 hoặc 10.153.66.0/24. Để trống = dải /24 của card mạng đang chạy. (Chỉ dùng khi quét theo TCP)"),
+                    Txt("Scan.Range", "Quét khuôn – dải IP (vd 192.168.1.1-254)", "", "Quét khuôn",
+                        "3 cách ghi: 192.168.1.1-254 (từ .1 đến .254) · 192.168.1.10-192.168.1.50 (từ địa chỉ đến địa chỉ) · 192.168.1.0/24 (cả dải .0–.255). Để trống = dải /24 của card mạng đang chạy. (Chỉ dùng khi quét theo TCP)"),
                     Int("Scan.TimeoutMs", "Quét khuôn – chờ trả lời (ms)", 800, 100, 10000, "Quét khuôn"),
                     Txt("Scan.Pattern", "Quét khuôn – mẫu trả lời", "{STATE}_{SS}_{NN}", "Quét khuôn",
                         "Một dòng trả lời: {STATE} = P/F/R (PASS/FAIL/REPAIR; còn B, I, E), {SS} = số khuôn (01, 02...), {NN} = số slot. Ví dụ P_01_2 = khuôn 1, slot 2 PASS."),
@@ -351,7 +348,8 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
             [DeviceType.Camera] = new[] { "ErrorBit" },
             [DeviceType.Scanner] = new[] { "TriggerBit", "PassBit", "FailBit", "ErrorBit" },
             [DeviceType.PLC] = new[] { "StartBit", "StopBit", "ResetBit", "ManualBit", "ResetErrorBit", "ErrorBit",
-                                       "PickOnlyBit", "GDecodeReg", "CameraTrigger", "RunBit" },
+                                       "PickOnlyBit", "GDecodeReg", "CameraTrigger", "RunBit",
+                                       "CaptureBit", "ImageWaitMs" },     // bit báo chụp ảnh: bỏ, chụp chỉ theo trigger cứng
             [DeviceType.PC] = new[] { "ErrorBit" },
             // Khuôn: 2 ô thời gian không logic nào đọc (đã bỏ khỏi giao diện)
             [DeviceType.Fixture] = new[] { "TestTimeoutS", "CloseToOpenMs", "Side" },

@@ -85,7 +85,7 @@ namespace UI.Main
             PlcMap.AttachDevices(Devices);          // địa chỉ PLC trong cấu hình thiết bị cũng sửa ở cửa sổ Bảng tín hiệu
             Auto = new UI.Run.AutoScreenViewModel(Devices.Fixtures, Run);     // màn Tự động: đọc khuôn + hàng đợi mã mỗi 500 ms
 
-            // Nhật ký PLC ghi kèm tên bit / thanh ghi: "M310 [Bit báo chụp ảnh] = 0", "M311 [FOV 1 OK] = 1"
+            // Nhật ký PLC ghi kèm tên bit / thanh ghi: "M311 [FOV 1 OK] = 1", "D600 [Thanh ghi FOV] = 2"
             Communication.Plc.PlcAddressNames.SetSource(() => Machine.Signals.PlcAddressBook.Build(Devices.Catalog, PlcMap.Map, FovTable));
 
             // Chọn node nào trên đồ thị thì bảng thuộc tính hiển thị tham số của node đó

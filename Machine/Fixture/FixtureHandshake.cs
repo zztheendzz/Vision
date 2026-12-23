@@ -14,7 +14,7 @@ namespace Machine.Fixture
     ///   Vòng chính (mỗi Hs.PollMs):
     ///     M739 (Hs.PlacedBit) = 1: robot vừa BỎ HÀNG → đọc D642 (khuôn nào) → HẠ M739 → đọc M100x của khuôn đó:
     ///         = 1 → đóng → chờ CLOSE OK → gắn mã QR đầu hàng đợi → START;  = 0 → hỏi người (Có → đóng, START; Không → giữ mở, báo EMPTY).
-    ///     M740 (Hs.PickedBit) = 1: robot vừa GẮP HÀNG RA → đọc D642 → HẠ M740 → gỡ mã đã xong → ĐÓNG khuôn đó.
+    ///     M740 (Hs.PickedBit) = 1: robot vừa GẮP HÀNG RA → đọc D642 → HẠ M740 → gỡ mã đã xong → HẠ M100x (bit có hàng) → ĐÓNG khuôn đó.
     ///     M741 (Hs.HoldingBit) = 1: robot ĐANG CẦM HÀNG (robot tự hạ) → chưa có khuôn trống nào đang chờ thì mở 1 khuôn trống
     ///         theo quy tắc khuôn chồng, ƯU TIÊN KHUÔN DƯỚI, rồi báo EMPTY (1). Không mở được khuôn nào → báo trên app (log).
     ///     Khuôn test xong → mở → ghi MÃ KẾT QUẢ (2–5) cho robot gắp ra.
@@ -284,7 +284,7 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// M740 = 1: robot vừa GẮP HÀNG RA. Lấy khuôn (D642, hạ M740) → gỡ mã đã xong → chờ Hs.CloseDelayMs → ĐÓNG khuôn đó.
+        /// M740 = 1: robot vừa GẮP HÀNG RA. Lấy khuôn (D642, hạ M740) → gỡ mã đã xong → hạ bit có hàng M100x → chờ Hs.CloseDelayMs → ĐÓNG khuôn đó.
         /// Trả về lý do dừng chạy tự động chỉ khi lỗi chung.
         /// </summary>
         private async Task<string?> HandlePickedAsync(CancellationToken ct)
@@ -296,6 +296,9 @@ namespace Machine.Fixture
             _lastSkip.Remove(no);
             // Gỡ bản ghi mã đã xong; khuôn thành khuôn trống
             _jobs.OnPickedOut(no);
+            // Hạ bit có hàng của khuôn này (M100x) về 0: khuôn đã trống. Lỗi chỉ ghi log, vẫn đóng khuôn
+            string? goodsError = await OnUiTaskAsync(() => fixture.WritePlcGoodsAsync(false, "robot đã gắp ra"));
+            if (goodsError != null) _log($"[khuôn - LỖI] Khuôn {no:00}: không hạ được bit có hàng: {goodsError}");
             _log($"[khuôn] {_pickedBit}=1 → robot đã gắp hàng ra khỏi khuôn {no:00} ({fixture.Name}): đã hạ {_pickedBit}, đóng khuôn" +
                  (_closeDelay > 0 ? $" sau {_closeDelay} ms." : "."));
             // Chờ tay robot rút ra hẳn, đánh dấu "không được vào" trên app rồi đóng

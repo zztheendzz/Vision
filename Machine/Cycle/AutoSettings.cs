@@ -14,8 +14,6 @@ namespace Machine.Cycle
         public sealed record AutoSettings(
             string PlcName,
             string FovRegister,
-            string CaptureBit,
-            int ImageWaitMs,
             int PollMs)
         {
             /// <summary>Đọc từ cấu hình của PLC. Đây là chỗ DUY NHẤT trong luồng mới được gọi GetString("...").</summary>
@@ -30,8 +28,6 @@ namespace Machine.Cycle
                 return new AutoSettings(
                     PlcName: plc.Name,
                     FovRegister: Read("FovReg"),
-                    CaptureBit: Read("CaptureBit"),
-                    ImageWaitMs: Math.Clamp(plc.GetInt("ImageWaitMs", 2000), 100, 60000),
                     PollMs: Math.Clamp(plc.GetInt("PollMs", 20), 1, 1000));
             }
 
@@ -40,7 +36,6 @@ namespace Machine.Cycle
             {
                 var errors = new List<string>();
                 Check(errors, "Thanh ghi FOV", FovRegister, DeviceClass.Word);
-                Check(errors, "Bit báo chụp ảnh", CaptureBit, DeviceClass.Bit);
                 return errors;
             }
 

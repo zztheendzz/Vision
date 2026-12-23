@@ -126,6 +126,16 @@
                 <Button Content="Thêm / cập nhật các dòng đã chọn" Style="{StaticResource OutlineButton}"
                         Command="{Binding AddScannedCommand}" />
             </StackPanel>
+            <!-- Ví dụ cách ghi ô "Quét khuôn – dải IP" (ở Cài đặt chung) cho dễ nhớ -->
+            <Border Background="{StaticResource VsInputBrush}" CornerRadius="3" Padding="8,4" Margin="0,6,0,0" HorizontalAlignment="Left">
+                <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource VsMutedBrush}">
+                    <Run Text="Dải IP (ô 'Quét khuôn – dải IP' ở Cài đặt chung):" FontWeight="SemiBold" />
+                    <Run Text="  192.168.1.1-254" FontFamily="Consolas" Foreground="{StaticResource VsTextBrush}" /><Run Text=" = .1 đến .254" />
+                    <Run Text="  ·  192.168.1.10-192.168.1.50" FontFamily="Consolas" Foreground="{StaticResource VsTextBrush}" /><Run Text=" = từ địa chỉ đến địa chỉ" />
+                    <Run Text="  ·  192.168.1.0/24" FontFamily="Consolas" Foreground="{StaticResource VsTextBrush}" /><Run Text=" = cả dải" />
+                    <Run Text="  ·  để trống = dải của card mạng máy này" />
+                </TextBlock>
+            </Border>
             <TextBlock Text="{Binding ScanStatus}" Margin="0,6,0,6" TextWrapping="Wrap" Foreground="{StaticResource VsMutedBrush}" />
             <DataGrid ItemsSource="{Binding ScanResults}" Height="150" IsReadOnly="False"
                       ScrollViewer.VerticalScrollBarVisibility="Auto"

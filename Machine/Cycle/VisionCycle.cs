@@ -28,12 +28,11 @@ namespace Machine.Cycle
     public delegate Task<FrameResult> FrameProcessor(int fov, string camera, HImage image, CancellationToken ct);
 
     /// <summary>
-    /// Chu kỳ vision tự động, hardware trigger, bắt tay qua bit chụp:
-    ///   PLC bật bit chụp (M310) = 1 rồi bắn trigger → app chờ ảnh (tối đa ImageWaitMs) → hạ bit chụp = 0 →
-    ///   đọc FOV (D600) → xử lý theo bảng FOV (kể cả ghi độ bù) → bật Bit OK hoặc Bit NG RIÊNG của FOV đó.
+    /// Chu kỳ vision tự động, chỉ theo hardware trigger (không có bit báo chụp):
+    ///   PLC ghi FOV (D600) rồi bắn trigger → camera có ảnh → app đọc FOV → xử lý theo bảng FOV (kể cả ghi độ bù)
+    ///   → bật Bit OK hoặc Bit NG RIÊNG của FOV đó.
     ///   Bit OK / NG là tín hiệu "xong" cho PLC (không còn Done); PLC tự hạ OK / NG. Lỗi xử lý → NG.
-    ///   Không có ảnh / FOV sai: hạ bit chụp, hiện thông báo (Notice), KHÔNG ghi kết quả.
-    ///   Ảnh về khi không có bit chụp: bỏ qua.
+    ///   FOV sai: hiện thông báo (Notice), KHÔNG ghi kết quả.
     /// Không dùng WPF: sự kiện bắn ra từ luồng nền, ViewModel tự chuyển về luồng giao diện.
     /// </summary>
     public sealed class VisionCycle
@@ -65,14 +64,14 @@ namespace Machine.Cycle
         }
         private readonly List<Armed> _armed = new();
 
-        private CancellationTokenSource? _cts;               // hủy vòng đọc bit chụp / lượt đang chạy khi tắt
-        private Task? _loop;                                 // vòng đọc bit chụp (chạy từng lượt nối tiếp nhau)
+        private CancellationTokenSource? _cts;               // hủy vòng tự động / lượt đang chạy khi tắt
+        private Task? _loop;                                 // vòng tự động (chạy từng lượt nối tiếp nhau)
         private volatile bool _accepting;                    // false = không nhận ảnh mới (lúc tắt / đã tắt)
         private int _dropped;
         private Timer? _watchdog;                            // [B5]
         private bool _stopping;                              // [B5] đang trong StopAsync: không nhận Start / Stop lần hai
 
-        // Ảnh chờ: camera bắn ảnh vào đây, vòng bit chụp lấy ra. Chỉ giữ MỘT ảnh.
+        // Ảnh chờ: camera bắn ảnh vào đây, vòng tự động lấy ra. Chỉ giữ MỘT ảnh.
         private readonly object _frameGate = new();
         private (string Camera, HImage Image, long Tick)? _pending;
         private readonly SemaphoreSlim _frameSignal = new(0);
@@ -106,13 +105,10 @@ namespace Machine.Cycle
         public event Action<string>? Faulted;
 
         /// <summary>
-        /// Thông báo cần người vận hành thấy nhưng KHÔNG tắt tự động: bit chụp = 1 mà không có ảnh, FOV sai...
+        /// Thông báo cần người vận hành thấy nhưng KHÔNG tắt tự động: FOV sai...
         /// (những lượt này không ghi kết quả cho PLC). Bắn từ luồng nền.
         /// </summary>
         public event Action<string>? Notice;
-
-        /// <summary>Thời gian giữ một ảnh về TRƯỚC khi thấy bit chụp = 1 (bit và trigger gần như cùng lúc, đọc bit có độ trễ).</summary>
-        private int EarlyFrameMs => Math.Max(200, _settings.PollMs * 5);
 
         /// <summary>Bật tự động. Trả về lý do nếu chưa bật được (có thể nhiều dòng), null nếu đã bật.</summary>
         public string? Start()
@@ -171,7 +167,7 @@ namespace Machine.Cycle
             _loop = Task.Run(() => LoopAsync(token));
 
             string lines = string.Join(", ", _cameras.Select(c => $"{c.Name}: {c.Camera.HardwareLine}"));
-            _log($"[tự động] Bật. PLC {_settings.PlcName}. Chờ bit chụp {_settings.CaptureBit} = 1 rồi hardware trigger – {lines}.");
+            _log($"[tự động] Bật. PLC {_settings.PlcName}. Chờ hardware trigger – {lines}.");
             return null;
         }
 
@@ -192,7 +188,7 @@ namespace Machine.Cycle
                 _watchdog?.Dispose();
                 _watchdog = null;
 
-                // 1. Ngừng nhận ảnh: cờ trước, gỡ handler sau. Vòng bit chụp tự thoát sau lượt đang chạy.
+                // 1. Ngừng nhận ảnh: cờ trước, gỡ handler sau. Vòng tự động tự thoát sau lượt đang chạy.
                 _accepting = false;
                 foreach (var a in _armed)
                     if (a.Handler != null) a.Camera.OnImageGrabbed -= a.Handler;
@@ -340,22 +336,6 @@ namespace Machine.Cycle
         /// <summary>Bỏ ảnh đang chờ xử lý (nếu có) và giải phóng bộ nhớ ảnh.</summary>
         private void ClearPending() => TakePending()?.Image.Dispose();
 
-        /// <summary>Bit chụp = 0: ảnh về đã lâu mà không có bit chụp thì bỏ (ảnh lạ / nhiễu trigger).</summary>
-        private void DropStrayFrame()
-        {
-            lock (_frameGate)
-            {
-                if (_pending is not { } p || Environment.TickCount64 - p.Tick <= EarlyFrameMs) return;
-                _pending = null;
-                p.Image.Dispose();
-                _log($"[tự động] ⚠ Ảnh từ camera {p.Camera} về khi bit chụp {_settings.CaptureBit} = 0: bỏ qua.");
-            }
-        }
-
-        /// <summary>
-        /// Chờ ảnh tối đa ImageWaitMs (nhận quyền sở hữu ảnh). Ảnh về sớm hơn lúc thấy bit chụp quá EarlyFrameMs coi là ảnh cũ, bỏ.
-        /// null = hết giờ, hoặc đang tắt.
-        /// </summary>
         /// <summary>Chờ tới khi camera có ảnh (hardware trigger). null = đang tắt tự động.</summary>
         private async Task<(string Camera, HImage Image)?> WaitFrameAsync(CancellationToken ct)
         {
@@ -368,7 +348,7 @@ namespace Machine.Cycle
         }
 
         // =====================================================================
-        //  Vòng bit chụp: đọc bit chụp mỗi PollMs; = 1 thì chạy MỘT lượt, xong rồi đọc tiếp.
+        //  Vòng tự động: chờ ảnh (trigger cứng) → chạy MỘT lượt → chờ ảnh tiếp.
         //  Lỗi đọc / ghi PLC → tắt tự động.
         // =====================================================================
         private async Task LoopAsync(CancellationToken ct)
@@ -556,21 +536,15 @@ namespace Machine.Cycle
                 string? tableError = FovTable.Validate(enabled);
                 if (tableError != null) problems.Add("Bảng FOV: " + tableError);
 
-                string? captureKey = PlcAddress.TryParse(_settings.CaptureBit, out var captureAddress, out _) ? captureAddress.ToString() : null;
                 foreach (var entry in enabled)
                 {
                     string cam = (entry.Camera ?? "").Trim();
                     if (cam.Length > 0 && !_cameras.Any(c => string.Equals(c.Name.Trim(), cam, StringComparison.OrdinalIgnoreCase)))
                         problems.Add($"FOV {entry.Fov} gán camera '{cam}' nhưng camera này không có hoặc chưa kết nối.");
 
-                    // Mỗi FOV đang bật phải có Bit OK và Bit NG (cột trong bảng FOV), khác bit chụp
+                    // Mỗi FOV đang bật phải có Bit OK và Bit NG (cột trong bảng FOV)
                     foreach (var (label, text) in new[] { ("OK", entry.OkBit), ("NG", entry.NgBit) })
-                    {
-                        string t = (text ?? "").Trim();
-                        if (!AutoSettings.Check(problems, $"Bit {label} của FOV {entry.Fov} (bảng FOV)", t, DeviceClass.Bit)) continue;
-                        if (captureKey != null && PlcAddress.TryParse(t, out var a, out _) && a.ToString() == captureKey)
-                            problems.Add($"Bit {label} của FOV {entry.Fov} trùng bit chụp {_settings.CaptureBit}.");
-                    }
+                        AutoSettings.Check(problems, $"Bit {label} của FOV {entry.Fov} (bảng FOV)", (text ?? "").Trim(), DeviceClass.Bit);
                 }
             }
 
