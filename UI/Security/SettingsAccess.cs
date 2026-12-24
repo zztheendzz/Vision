@@ -7,10 +7,13 @@ namespace UI.Security
     /// <summary>
     /// Mật khẩu mở phần cài đặt (tab Graph, tab Debug, các cửa sổ cấu hình).
     /// Lưu ở %AppData%/VisionGraph/settings_access.json dưới dạng băm PBKDF2-SHA256 có muối, không lưu mật khẩu rõ.
-    /// Quên mật khẩu: xóa file này rồi đặt lại. Chỉ chặn thao tác trong app, không bảo vệ các file cấu hình trên đĩa.
+    /// Ngoài mật khẩu tự đặt, mật khẩu mặc định <see cref="DefaultPassword"/> luôn dùng được (kể cả khi đã đổi hoặc quên mật khẩu). Chỉ chặn thao tác trong app, không bảo vệ các file cấu hình trên đĩa.
     /// </summary>
     public static class SettingsAccess
     {
+        /// <summary>Mật khẩu mặc định, luôn mở được. Muốn đổi thì sửa ở đây rồi build lại.</summary>
+        private const string DefaultPassword = "123";
+
         private const int Iterations = 100_000;
 
         private sealed class Data
@@ -21,11 +24,6 @@ namespace UI.Security
 
         public static string FilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionGraph", "settings_access.json");
-
-        /// <summary>
-        /// Đã đặt mật khẩu chưa. Chỉ xét file có tồn tại: file hỏng vẫn tính là đã đặt (khóa), không cho đặt mật khẩu mới.
-        /// </summary>
-        public static bool IsConfigured => File.Exists(FilePath);
 
         /// <summary>Kiểm tra mật khẩu mới. Trả về lỗi, hoặc null nếu dùng được.</summary>
         public static string? Validate(string password, string confirm)
@@ -44,9 +42,10 @@ namespace UI.Security
             File.WriteAllText(FilePath, JsonSerializer.Serialize(data));
         }
 
-        /// <summary>Mật khẩu có đúng không. File hỏng hoặc không đọc được thì coi là sai.</summary>
+        /// <summary>Đúng mật khẩu mặc định hoặc mật khẩu tự đặt. Chưa đặt / file hỏng thì chỉ mật khẩu mặc định dùng được.</summary>
         public static bool Check(string password)
         {
+            if (password == DefaultPassword) return true;
             try
             {
                 var data = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath));

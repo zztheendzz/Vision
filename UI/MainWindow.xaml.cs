@@ -109,14 +109,14 @@ namespace UI
         // ================= KHÓA CÀI ĐẶT BẰNG MẬT KHẨU =================
 
         /// <summary>
-        /// Đã mở khóa thì trả true ngay; chưa thì hỏi mật khẩu (lần đầu dùng: đặt mật khẩu). Mở khóa có hiệu lực tới khi bấm Khóa hoặc tắt app.
+        /// Đã mở khóa thì trả true ngay; chưa thì hỏi mật khẩu (mặc định hoặc tự đặt). Mở khóa có hiệu lực tới khi bấm Khóa hoặc tắt app.
         /// Mọi cửa sổ cài đặt phải gọi hàm này trước khi mở.
         /// </summary>
         private bool EnsureUnlocked()
         {
             if (_viewModel.IsUnlocked) return true;
 
-            var login = new SettingsLoginWindow(setup: !SettingsAccess.IsConfigured) { Owner = this };
+            var login = new SettingsLoginWindow(setup: false) { Owner = this };
             if (login.ShowDialog() != true) return false;
 
             _viewModel.IsUnlocked = true;
