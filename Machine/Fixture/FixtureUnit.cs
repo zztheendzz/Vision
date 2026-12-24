@@ -112,8 +112,8 @@ namespace Machine.Fixture
         // Khuôn báo lỗi / không trả lời khi mở
         public bool OpenFaulted { get; private set; }
 
-        /// <summary>Tín hiệu cửa khuôn app đã ghi thành công cho PLC gần nhất.</summary>
-        // Tín hiệu cửa đang báo cho PLC (D1001): Closed=0, Empty=1, Results=mã kết quả
+        /// <summary>Tín hiệu cửa khuôn gần nhất: mã app đã ghi vào D1001, hoặc trạng thái chỉ ghi nhận trên app (MarkDoor).</summary>
+        // Mã đang có trong D1001: Closed = 0, Results = mã kết quả, Fault = 6; Empty = mở, trống (chỉ ghi nhận trên app, D1001 vẫn 0)
         public DoorSignal Door { get; private set; } = DoorSignal.Closed;
 
 
@@ -153,8 +153,9 @@ namespace Machine.Fixture
         // ---------- Lỗi chờ xử lý (chạy tự động) ----------
 
         /// <summary>
-        /// Khuôn bị loại khỏi chạy tự động vì lỗi lúc xử lý M740 (đóng không được, kiểm hàng sai...). null = bình thường.
-        /// Trong lúc lỗi: app báo PLC 0 (không được vào), không tự mở / đóng / START khuôn này; các khuôn khác chạy bình thường.
+        /// Khuôn bị loại khỏi chạy tự động vì lỗi lúc xử lý M739 / M740 (đóng không được, còn hàng sau khi gắp ra...). null = bình thường.
+        /// Trong lúc lỗi: app hạ bit cho phép vào, ghi D1001 = 0 rồi mã ERROR (6); không tự mở / đóng / START khuôn này;
+        /// các khuôn khác chạy bình thường.
         /// Người xử lý xong bấm RESET khuôn (ASK trả lời được) thì khuôn được dùng lại.
         /// </summary>
         // Lý do 'lỗi chờ xử lý' (null = bình thường); có lỗi thì chạy tự động bỏ qua khuôn này
@@ -225,13 +226,13 @@ namespace Machine.Fixture
             Notify();
         }
 
-        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, báo PLC "không được vào".</summary>
+        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, ghi D1001 = 0 (bỏ mã kết quả cũ).</summary>
         public void MarkLost()
         {
             // Mất kết nối: không còn biết cửa mở hay đóng
             IsOpen = null;
-            // Báo PLC 'không được vào' (ghi 0) để robot không vào khuôn app không điều khiển được
-            _ = PublishDoorAsync(DoorSignal.Closed, "mất kết nối khuôn");     // robot không vào khuôn app không điều khiển được
+            // Ghi D1001 = 0: khuôn app không điều khiển được thì không giữ mã kết quả cũ (bit cho phép vào do FixtureHandshake hạ)
+            _ = PublishDoorAsync(DoorSignal.Closed, "mất kết nối khuôn");
             SensorText = "MẤT KẾT NỐI";
             StateText = "Mất kết nối";
             Notify();
@@ -315,7 +316,7 @@ namespace Machine.Fixture
                         return;
                     }
                 }
-                // Đóng: báo PLC "không được vào" TRƯỚC khi gửi lệnh, để robot không đi vào khuôn đang đóng.
+                // Đóng: ghi D1001 = 0 TRƯỚC khi gửi lệnh (bỏ mã kết quả cũ của khuôn sắp đóng).
                 // Chạy tự động mà không ghi được thì KHÔNG đóng (người gọi thử lại / dừng). Bấm tay: chỉ cảnh báo.
                 if (command is FixtureCommand.Close or FixtureCommand.CloseAll)
                 {
@@ -324,7 +325,7 @@ namespace Machine.Fixture
                     foreach (var d in targets)
                     {
                         if (d.Door == DoorSignal.Closed) continue;   // đã là 0 (app ghi, hoặc robot đã tự reset sau khi đọc)
-                        // Ghi 0 (không được vào) xuống thanh ghi khuôn
+                        // Ghi 0 xuống thanh ghi khuôn
                         string? zero = await d.PublishDoorAsync(DoorSignal.Closed, "trước khi đóng");
                         // Ghi được → xét khuôn tiếp
                         if (zero == null) continue;
@@ -335,7 +336,7 @@ namespace Machine.Fixture
                             Log("LỖI", Message);
                             return;
                         }
-                        Log("LỖI", $"Cảnh báo: chưa báo được PLC 'không được vào' cho {d.Name} trước khi đóng: {zero}");
+                        Log("LỖI", $"Cảnh báo: chưa ghi được D1001 = 0 cho {d.Name} trước khi đóng: {zero}");
                     }
                 }
 
@@ -347,7 +348,7 @@ namespace Machine.Fixture
                 // Lỗi khi gửi / chờ lệnh: hiện thông báo và log
                 SetMessage("Lỗi: " + ex.Message);
                 Log("LỖI", ex.Message);
-                // Lỗi khi MỞ: coi như chưa rõ cửa, khóa khuôn kề, báo PLC 'không được vào'
+                // Lỗi khi MỞ: coi như chưa rõ cửa, khóa khuôn kề, ghi D1001 = 0
                 if (command is FixtureCommand.Open or FixtureCommand.OpenAll)
                 {
                     IsOpen = null;
@@ -451,6 +452,9 @@ namespace Machine.Fixture
 
                 OpenFaulted = false;                                    // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
                 ClearAutoFault();                                       // người đã xử lý xong: khuôn dùng lại trong chạy tự động
+                // Reset xong: ghi kết quả slot đã trả lời xuống PLC (B → 0, P → 2, R → 3, F → 4, I → 5, E → 6)
+                foreach (var s in _slots.Where(x => _askSeen.Contains(x.Number)))
+                    await WriteSlotResultAsync(s.Number, s.State);
                 // Cập nhật trạng thái hiển thị theo trả lời (slot đang test đã chuyển khuôn sang "Đang đóng" ở ApplyLine)
                 // Chữ trạng thái theo cửa hiện tại
                 StateText = IsOpen == true ? "Đang mở" : IsOpen == false ? "Đang đóng" : "Chưa rõ";
@@ -729,7 +733,7 @@ namespace Machine.Fixture
             {
                 case FixtureCommand.Open:
                 case FixtureCommand.OpenAll:
-                    // MỞ: OK → đang mở; lỗi → đánh dấu lỗi mở + báo PLC 'không được vào'
+                    // MỞ: OK → đang mở; lỗi → đánh dấu lỗi mở + ghi D1001 = 0
                     if (r.Positive) SetOpen(true);
                     else
                     {
@@ -826,7 +830,7 @@ namespace Machine.Fixture
                 if (_askSeen.Count >= _slots.Count) _askDone?.TrySetResult(true);
             }
 
-            // Slot đang test (BUSY) → khuôn chắc chắn đang đóng; báo PLC 'không được vào' nếu chưa
+            // Slot đang test (BUSY) → khuôn chắc chắn đang đóng; D1001 chưa là 0 thì ghi 0
             if (state == SlotState.Busy)
             {
                 if (IsOpen != false) SetOpen(false);
@@ -836,19 +840,21 @@ namespace Machine.Fixture
 
             // Báo hàng đợi mã (TestJobQueue.OnSlotResult) để cập nhật bước của mã
             SlotResult?.Invoke(FixtureNo, state);       // mã đang test ở khuôn này: cập nhật bước / trả mã nếu REPAIR
-            // Kết quả test CHỈ LƯU, KHÔNG ghi PLC lúc này: khuôn còn đóng, mà PLC coi có mã kết quả là khuôn đã mở.
-            // Mã kết quả được ghi khi app mở khuôn cho robot gắp ra (PublishDoorAsync(Results) sau OPEN_OK).
+            // Ở đây kết quả chỉ lưu và báo hàng đợi mã, chưa ghi D1001. D1001 được ghi khi app mở khuôn cho robot gắp ra
+            // (PublishDoorAsync(Results) sau OPEN_OK), hoặc ngay khi RESET (AskAsync → WriteSlotResultAsync).
             return true;
         }
 
         // ---------- Báo PLC ----------
 
         /// <summary>
-        /// Ghi tín hiệu cửa khuôn vào thanh ghi kết quả của MỌI slot (qua PLC nguồn của khuôn), đọc lại kiểm chứng.
-        ///  - Closed : mã BUSY (mặc định 0) = robot không được vào.
-        ///  - Empty  : mã EMPTY (mặc định 1) = khuôn mở, trống, robot bỏ hàng vào. Chỉ gọi SAU khi khuôn trả OPEN_OK.
-        ///  - Results: mã kết quả từng slot (PASS / REPAIR / FAIL / NAN) = khuôn mở, robot gắp ra. Chỉ gọi SAU khi khuôn trả OPEN_OK.
+        /// Ghi mã cửa khuôn vào thanh ghi kết quả của MỌI slot (D1001..., qua PLC nguồn của khuôn), đọc lại kiểm chứng.
+        /// D1001 chỉ là thông tin cho PLC; robot vào khuôn theo bit cho phép vào (FixtureHandshake).
+        ///  - Closed : mã BUSY (mặc định 0) = chưa có kết quả.
+        ///  - Empty  : mã EMPTY (mặc định 1). Chạy tự động KHÔNG dùng (khuôn trống chỉ ghi nhận trên app bằng MarkDoor).
+        ///  - Results: mã kết quả từng slot (PASS / REPAIR / FAIL / NAN); chạy tự động ghi sau khi khuôn trả OPEN_OK.
         ///    Slot chưa có kết quả cuối (ví dụ đang tắt gửi START để thử) thì gửi mã NAN.
+        ///  - Fault  : mã ERROR (mặc định 6) = khuôn lỗi / mất kết nối / chưa rõ trạng thái.
         /// Trả về null nếu ghi xong, ngược lại là lý do lỗi.
         /// </summary>
         public async Task<string?> PublishDoorAsync(DoorSignal door, string why)
@@ -856,14 +862,14 @@ namespace Machine.Fixture
             try
             {
                 var protocol = Protocol;
-                // Mã PLC theo cấu hình: không được vào (mặc định 0), EMPTY (1), NAN (5)
+                // Mã PLC theo cấu hình: chưa có kết quả (mặc định 0), EMPTY (1), NAN (5)
                 int closed = protocol.PlcCode(SlotState.Busy) ?? 0;
                 int empty = protocol.PlcCode(SlotState.Empty) ?? 1;
                 int nan = protocol.PlcCode(SlotState.Nan) ?? 5;
                 // Mã báo khuôn lỗi / mất kết nối (ô 'ERROR – mã gửi PLC', mặc định 6)
                 int fault = protocol.PlcCode(SlotState.Error) ?? 6;
 
-                // Mã ghi cho từng slot theo tín hiệu cửa: Empty → 1; Results → mã kết quả slot (2–5, lạ thì NAN); Closed → 0
+                // Mã ghi cho từng slot: Closed → 0; Empty → 1; Results → mã kết quả slot (2–5, lạ thì NAN); Fault → 6
                 int CodeOf(FixtureSlot slot) => door switch
                 {
                     DoorSignal.Empty => empty,
@@ -900,13 +906,13 @@ namespace Machine.Fixture
                 Door = door;
                 string text = door switch
                 {
-                    DoorSignal.Empty => "khuôn MỞ, trống (robot bỏ hàng vào)",
-                    DoorSignal.Results => "khuôn MỞ, có kết quả (robot gắp ra)",
-                    DoorSignal.Fault => "khuôn LỖI (không được vào)",
-                    _ => "KHÔNG được vào"
+                    DoorSignal.Empty => "mã EMPTY",
+                    DoorSignal.Results => "mã kết quả",
+                    DoorSignal.Fault => "mã LỖI",
+                    _ => "0 (chưa có kết quả)"
                 };
                 // Ghi log + hiện lên giao diện
-                ReportPlc($"Báo PLC {text}, {why}: {string.Join(", ", parts)}");
+                ReportPlc($"Ghi PLC {text} ({why}): {string.Join(", ", parts)}");
                 return null;
             }
             catch (Exception ex)
@@ -1023,15 +1029,15 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// Ghi nhận tín hiệu cửa mà KHÔNG ghi PLC: robot / PLC đã tự đổi thanh ghi kết quả (robot đọc xong thì reset về 0),
-        /// hoặc khuôn vẫn mở sau khi robot gắp ra (robot bỏ hàng mới vào luôn).
+        /// Ghi nhận tín hiệu cửa CHỈ TRÊN APP, không ghi PLC: robot đã bỏ hàng / gắp ra (robot đọc xong tự reset D1001 về 0),
+        /// hoặc khuôn đã mở, trống (chạy tự động không ghi mã EMPTY xuống D1001).
         /// </summary>
         public void MarkDoor(DoorSignal door, string why)
         {
-            // Đổi tín hiệu cửa CHỈ TRÊN APP, không ghi PLC (dùng khi robot đã tự reset thanh ghi)
+            // Đổi tín hiệu cửa CHỈ TRÊN APP, không ghi PLC
             if (Door == door) return;
             Door = door;
-            ReportPlc($"Ghi nhận (không ghi PLC): {(door == DoorSignal.Empty ? "khuôn MỞ, trống, chờ robot bỏ hàng" : door == DoorSignal.Results ? "khuôn MỞ, có kết quả" : "không được vào")}, {why}");
+            ReportPlc($"Ghi nhận (không ghi PLC): {(door == DoorSignal.Empty ? "khuôn mở, trống" : door == DoorSignal.Results ? "khuôn có kết quả" : "D1001 coi như 0")}, {why}");
             Notify();
         }
 

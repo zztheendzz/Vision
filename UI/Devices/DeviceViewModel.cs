@@ -292,7 +292,7 @@ namespace UI.Devices
                 Message = why.Length > 0 ? "Mất kết nối: " + why : "Mất kết nối";
                 if (Config.Type == DeviceType.Fixture)
                 {
-                    MarkFixtureLost();                       // trạng thái chưa biết, báo PLC "không được vào"
+                    MarkFixtureLost();                       // trạng thái chưa biết, ghi D1001 = 0
                     Log("LỖI", $"MẤT KẾT NỐI {Name}: đường truyền bị ngắt");
                     _owner.StatusMessage = $"Mất kết nối {Name}";
                 }

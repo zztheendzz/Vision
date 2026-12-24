@@ -899,10 +899,10 @@ namespace UI.Run
         /// <summary>Gọi từ thread bất kỳ.</summary>
         private void PostLog(string message) => _ui.Post(_ => AppendLog(message), null);
 
-        /// <summary>Chỉ gọi trên UI thread.</summary>
+        /// <summary>Chỉ gọi trên UI thread. Mỗi dòng có giờ ghi (HH:mm:ss.fff) ở đầu; dòng trống giữ nguyên.</summary>
         private void AppendLog(string message)
         {
-            _log.AppendLine(message);
+            _log.AppendLine(string.IsNullOrEmpty(message) ? "" : $"{DateTime.Now:HH:mm:ss.fff}  {message}");
             if (_log.Length > MaxLogChars)
                 _log.Remove(0, _log.Length - MaxLogChars / 2);      // giữ nửa cuối
             OutputText = _log.ToString();

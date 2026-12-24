@@ -109,7 +109,7 @@ namespace UI.Devices
             SyncFromFixture();
         }
 
-        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, báo PLC "không được vào" (FixtureSystem lo).</summary>
+        /// <summary>Mất kết nối khuôn: trạng thái chưa biết, ghi D1001 = 0 (FixtureSystem lo).</summary>
         private void MarkFixtureLost() => _owner.Fixtures.OnLinkLost(Id);
 
         /// <summary>Điền thanh ghi từng slot từ ô cấu hình (một địa chỉ thì các slot liên tiếp).</summary>

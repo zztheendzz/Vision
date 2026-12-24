@@ -21,7 +21,8 @@ namespace Machine.Fixture
     ///     Khuôn test xong → mở (theo luật trên / dưới) → ghi MÃ KẾT QUẢ (2–5) vào D1001.
     ///     Bit cho phép vào (M1161 + số khuôn − 1): MỖI LÚC CHỈ 1 BIT = 1, chỉ bật cho khuôn đã mở xong.
     ///         M741 = 1 → khuôn trống đang mở; M741 = 0 → khuôn đã test xong đang mở. Ưu tiên khuôn dưới.
-    ///   D1001 chỉ còn: 0 (không được vào), 2–5 (kết quả), 6 (khuôn lỗi / mất kết nối). Không ghi mã EMPTY nữa.
+    ///   D1001 chỉ là thông tin kết quả, KHÔNG phải điều kiện cho robot vào (robot vào theo bit cho phép vào):
+    ///     0 (chưa có kết quả), 2–5 (kết quả), 6 (khuôn lỗi / mất kết nối). Không ghi mã EMPTY nữa.
     ///   Đóng không được sau vài lần → khuôn "lỗi chờ xử lý"; bấm Reset khuôn để dùng lại.
     /// Dừng chạy tự động khi mất liên lạc PLC (đọc / hạ bit / đọc số khuôn không được).
     /// Lệnh khuôn, đọc trạng thái khuôn, hộp thoại đi qua <c>onOwner</c> (luồng giao diện) để không chạy chồng.
@@ -555,7 +556,7 @@ namespace Machine.Fixture
             string? zero = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Closed, "khuôn lỗi chờ xử lý"));
             await OnUiAsync(() => { fixture.SetAutoFault(reason); return true; });
             _log($"[khuôn - LỖI] Khuôn {fixture.FixtureNo:00} ({fixture.Name}) LỖI CHỜ XỬ LÝ: {reason}." +
-                 (zero != null ? $" Chú ý: chưa báo được PLC 'không được vào' ({zero})." : "") +
+                 (zero != null ? $" Chú ý: chưa ghi được D1001 = 0 ({zero})." : "") +
                  " Các khuôn khác vẫn chạy. Xử lý xong bấm Reset khuôn này.");
         }
 
@@ -754,7 +755,7 @@ namespace Machine.Fixture
 
         /// <summary>
         /// Khi bật tự động:
-        ///  1. Hạ mọi bit cho phép vào (M1161...) và ghi 0 vào D1001 mọi khuôn: robot không vào đâu cho tới khi app bật lại.
+        ///  1. Hạ mọi bit cho phép vào (M1161...): robot không vào đâu cho tới khi app bật lại; ghi D1001 = 0 mọi khuôn (bỏ mã cũ).
         ///  2. Hỏi STATE từng khuôn (biết đang mở / đóng, mã đang test / kết quả cũ).
         ///  3. KHÔNG đóng tất cả. Chỉ sửa chỗ sai luật khuôn chồng: khuôn trên và khuôn dưới CÙNG mở → đóng khuôn trên.
         ///     Sau đó vòng chính tự mở / bật bit theo luật.
@@ -795,7 +796,7 @@ namespace Machine.Fixture
             }
         }
 
-        /// <summary>Báo 0 ("không được vào") vào D1001 cho mọi khuôn đang bật. Không ném lỗi.</summary>
+        /// <summary>Ghi D1001 = 0 (chưa có kết quả) cho mọi khuôn đang bật. Không ném lỗi.</summary>
         private async Task PublishAllClosedAsync(string why)
         {
             try
@@ -804,10 +805,10 @@ namespace Machine.Fixture
                 foreach (var d in list)
                 {
                     string? error = await OnUiTaskAsync(() => d.PublishDoorAsync(DoorSignal.Closed, why));
-                    if (error != null) _log($"[khuôn - LỖI] {d.Name}: không báo được 'không được vào' ({why}): {error}");
+                    if (error != null) _log($"[khuôn - LỖI] {d.Name}: không ghi được D1001 = 0 ({why}): {error}");
                 }
             }
-            catch (Exception ex) { _log($"[khuôn - LỖI] Báo 'không được vào' ({why}): {ex.Message}"); }
+            catch (Exception ex) { _log($"[khuôn - LỖI] Ghi D1001 = 0 ({why}): {ex.Message}"); }
         }
 
         // Chạy trên luồng sở hữu các khuôn (onOwner) và chờ kết quả

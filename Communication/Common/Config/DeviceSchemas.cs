@@ -107,12 +107,12 @@ namespace Communication.Common.Config
         public static readonly (string Key, string Title, string? Pattern, int? Plc)[] FixtureResults =
         {
             ("Busy",   "BUSY",   "B_{SS}_{NN}", 0),
-            ("Empty",  "EMPTY",  null,          1),
+            ("Empty",  "EMPTY",  null,          1),   // chạy tự động không ghi mã này nữa (khuôn trống: D1001 giữ 0)
             ("Pass",   "PASS",   "P_{SS}_{NN}", 2),
             ("Repair", "REPAIR", "R_{SS}_{NN}", 3),
             ("Fail",   "FAIL",   "F_{SS}_{NN}", 4),
             ("Nan",    "NAN",    "I_{SS}_{NN}", 5),
-            ("Error",  "ERROR",  "E_{SS}_{NN}", 6),   // mã 6: báo PLC khuôn lỗi / mất kết nối (chế độ khuôn chồng). PLC phải coi là lỗi, KHÔNG vào
+            ("Error",  "ERROR",  "E_{SS}_{NN}", 6),   // mã 6: báo PLC khuôn lỗi / mất kết nối / chưa rõ trạng thái
         };
 
         /// <summary>

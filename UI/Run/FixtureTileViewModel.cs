@@ -33,7 +33,7 @@ namespace UI.Run
         [ObservableProperty] private string _connText = "";
         // "Đang mở" / "Đang đóng" / "Chưa rõ" (+ "đang gửi lệnh")
         [ObservableProperty] private string _doorText = "";
-        // Tín hiệu đang báo PLC: không được vào / EMPTY / có kết quả
+        // Tín hiệu cửa: D1001 = 0 / có kết quả / lỗi (6); 'mở, trống' chỉ ghi nhận trên app
         [ObservableProperty] private string _signalText = "";
         // Mã đang test và bước (hoặc "Không có mã")
         [ObservableProperty] private string _codeText = "";
@@ -58,13 +58,13 @@ namespace UI.Run
             ConnText = u.IsConnected ? "Đã kết nối" : "Mất kết nối";
             DoorText = (u.IsOpen == true ? "Đang mở" : u.IsOpen == false ? "Đang đóng" : "Chưa rõ") + (u.Busy ? " (đang gửi lệnh…)" : "");
 
-            // Tín hiệu cửa app đang báo PLC qua D1001
+            // Tín hiệu cửa (mã đang ghi trong D1001, hoặc trạng thái chỉ ghi nhận trên app)
             SignalText = u.Door switch
             {
-                DoorSignal.Empty => "Mở, trống, chờ bỏ hàng (D1001 = 0)",
-                DoorSignal.Results => "PLC: có kết quả, chờ gắp ra",
-                DoorSignal.Fault => "PLC: đã báo LỖI (mã ERROR)",
-                _ => "PLC: không được vào (0)",
+                DoorSignal.Empty => "Mở, trống (D1001 = 0)",
+                DoorSignal.Results => "D1001 = mã kết quả, chờ gắp ra",
+                DoorSignal.Fault => "D1001 = mã LỖI",
+                _ => "D1001 = 0 (chưa có kết quả)",
             };
 
             // Mã đang gắn với khuôn này
