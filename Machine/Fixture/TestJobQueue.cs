@@ -440,6 +440,7 @@ namespace Machine.Fixture
             // Gửi STATE; trả lời của khuôn (B / P / F / R...) đi qua OnSlotResult và xóa cờ chờ
             await fixture.RunCommandAsync(FixtureCommand.State);
 
+
             string code;
             lock (_lock)
             {

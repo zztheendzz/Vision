@@ -131,8 +131,8 @@ namespace Machine.Fixture
             _plc = plc;
             _plcName = cfg.Name;
             _placedBit = placed;
-            _pickedBit = Group("Hs.PickedBit");
-            _holdingBit = Group("Hs.HoldingBit");
+            _pickedBit = Group("Hs.PickedBit");//Robot vừa gắp ra 
+            _holdingBit = Group("Hs.HoldingBit");//Trên tay robot có hàng 
             _pauseBit = Group("Hs.PauseBit");
             _reg = reg;
             _enableBase = enableBase;
@@ -274,7 +274,7 @@ namespace Machine.Fixture
         {
             if (!_useZ) return Task.CompletedTask;
             return WaitUntilAsync("z", async () =>
-            {
+            {   
                 var robot = _manager.ConnectedRobots().FirstOrDefault();
                 if (robot.Driver == null) return $"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...";
                 var p = await robot.Driver.GetCurrentPointAsync(ct);
@@ -773,6 +773,9 @@ namespace Machine.Fixture
                 if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
                 try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d)); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
+
+                //string? askError = await OnUiTaskAsync(() => d.AskAsync());// gửi lệnh ASK từng khuân 
+                //if (askError != null) _log($"[khuôn - LỖI] ASK {d.Name}: {askError}");
             }
 
             // Khuôn chồng cùng mở (sai luật) → đóng khuôn TRÊN
