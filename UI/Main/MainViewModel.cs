@@ -40,6 +40,19 @@ namespace UI.Main
         /// <summary>Tiêu đề cửa sổ: tên file, dấu * nếu có thay đổi chưa lưu.</summary>
         [ObservableProperty] private string _title = "Vision Graph";
 
+        /// <summary>
+        /// Đã nhập đúng mật khẩu cài đặt. false (lúc mở app): ẩn tab Graph / Debug, khóa recipe, học mẫu và các cửa sổ cấu hình.
+        /// </summary>
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(NewRecipeCommand))]
+        [NotifyCanExecuteChangedFor(nameof(OpenRecipeCommand))]
+        [NotifyCanExecuteChangedFor(nameof(SaveCurrentRecipeCommand))]
+        [NotifyCanExecuteChangedFor(nameof(SaveRecipeAsCommand))]
+        [NotifyCanExecuteChangedFor(nameof(CalibrateFromCsvCommand))]
+        private bool _isUnlocked;
+
+        private bool CanEditSettings() => IsUnlocked;
+
         public GraphEditorViewModel Editor { get; }
         public ToolboxViewModel Toolbox { get; }
         public PropertyPanelViewModel Properties { get; }
@@ -70,7 +83,7 @@ namespace UI.Main
         public MainViewModel(IDialogService dialogs)
         {
             _dialogs = dialogs;
-            CalibrateFromCsvCommand = new RelayCommand(CalibrateFromCsv);
+            CalibrateFromCsvCommand = new RelayCommand(CalibrateFromCsv, CanEditSettings);
 
             Devices = new DeviceConfigViewModel(new DeviceConfigStore(), dialogs);
             Editor = new GraphEditorViewModel(BuildDemoGraph(), dialogs);
@@ -204,7 +217,7 @@ namespace UI.Main
             };
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanEditSettings))]
         private void NewRecipe()
         {
             if (Run.IsRunning) return;
@@ -213,7 +226,7 @@ namespace UI.Main
             ReplaceGraph(new VisionGraph(), null);
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanEditSettings))]
         private void OpenRecipe()
         {
             if (Run.IsRunning) return;
@@ -224,10 +237,10 @@ namespace UI.Main
             LoadRecipe(path);
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanEditSettings))]
         private void SaveCurrentRecipe() => SaveRecipe();
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanEditSettings))]
         private void SaveRecipeAs() => SaveRecipe(forcePrompt: true);
 
         private bool SaveRecipe(bool forcePrompt = false)

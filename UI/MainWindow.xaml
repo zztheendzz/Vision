@@ -20,6 +20,10 @@
         Foreground="#FFCCCCCC">
 
 
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+
     <Window.InputBindings>
         <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewRecipeCommand}" />
         <KeyBinding Key="O" Modifiers="Ctrl" Command="{Binding OpenRecipeCommand}" />
@@ -48,7 +52,7 @@
                 <MenuItem IsEnabled="False" Header="Hoàn tác" InputGestureText="Ctrl+Z" />
                 <MenuItem IsEnabled="False" Header="Làm lại" InputGestureText="Ctrl+Y" />
                 <Separator />
-                <MenuItem Header="Xóa node" InputGestureText="Delete" Command="{Binding Editor.DeleteSelectedCommand}" />
+                <MenuItem Header="Xóa node" IsEnabled="{Binding IsUnlocked}" InputGestureText="Delete" Command="{Binding Editor.DeleteSelectedCommand}" />
                 <MenuItem IsEnabled="False" Header="Chọn tất cả" InputGestureText="Ctrl+A" />
             </MenuItem>
             <MenuItem Header="_Xem">
@@ -70,8 +74,8 @@
             <MenuItem Header="_Chạy">
                 <MenuItem Header="Chạy vision" InputGestureText="F5" Command="{Binding Run.RunOnceCommand}" />
                 <MenuItem Header="Chạy từ camera" InputGestureText="F6" Command="{Binding Run.RunFromCameraCommand}" />
-                <MenuItem Header="Học mẫu từ camera" Command="{Binding Run.TeachFromCameraCommand}" />
-                <MenuItem Header="Học mẫu" Command="{Binding Run.TeachCommand}" />
+                <MenuItem Header="Học mẫu từ camera" Command="{Binding Run.TeachFromCameraCommand}" IsEnabled="{Binding IsUnlocked}" />
+                <MenuItem Header="Học mẫu" Command="{Binding Run.TeachCommand}" IsEnabled="{Binding IsUnlocked}" />
                 <MenuItem IsEnabled="False" Header="Chạy liên tục" InputGestureText="Ctrl+F5" />
                 <MenuItem Header="Dừng" InputGestureText="Shift+F5" Command="{Binding Run.StopCommand}" />
             </MenuItem>
@@ -90,6 +94,7 @@
                 <MenuItem Header="Hiệu chuẩn camera - robot (từ CSV)..." Command="{Binding CalibrateFromCsvCommand}" />
                 <MenuItem Header="Hiệu chuẩn tự động / chụp tại vị trí cố định..." Click="OpenAutoCalibration_Click" />
                 <Separator />
+                <MenuItem Header="Đổi mật khẩu cài đặt..." Click="ChangeSettingsPassword_Click" IsEnabled="{Binding IsUnlocked}" />
                 <MenuItem IsEnabled="False" Header="Tùy chọn..." />
             </MenuItem>
             <MenuItem Header="_Trợ giúp">
@@ -112,26 +117,42 @@
 
                 <Button Content="&#9654; Chạy vision" Command="{Binding Run.RunOnceCommand}"
                         ToolTip="Chạy đồ thị một lần (đồ thị có Camera Image thì tự chụp). KHÔNG đụng PLC / robot (F5)" />
-                <Button Content="Học mẫu" Command="{Binding Run.TeachCommand}" />
-                <Button Content="Xem mẫu" Command="{Binding Run.PreviewModelCommand}"
+                <Button Content="Học mẫu" Command="{Binding Run.TeachCommand}" IsEnabled="{Binding IsUnlocked}" />
+                <Button Content="Xem mẫu" Command="{Binding Run.PreviewModelCommand}" IsEnabled="{Binding IsUnlocked}"
                         ToolTip="Tạo mẫu từ ảnh hiện có và vẽ đường viền lên ảnh nhưng KHÔNG lưu file. Chỉnh vùng xóa, ngưỡng tương phản rồi xem lại; ưng thì bấm Học mẫu để lưu" />
                 <Button Content="&#128247; Chạy từ camera" Command="{Binding Run.RunFromCameraCommand}"
                         ToolTip="Chụp ảnh từ camera đang kết nối, chạy đồ thị rồi lưu kết quả (F6)" />
-                <Button Content="Học mẫu từ camera" Command="{Binding Run.TeachFromCameraCommand}" />
+                <Button Content="Học mẫu từ camera" Command="{Binding Run.TeachFromCameraCommand}" IsEnabled="{Binding IsUnlocked}" />
                 <Button Content="{Binding Run.AutoButtonText}" Command="{Binding Run.ToggleAutoCommand}"
                         ToolTip="Chạy tự động rồi báo kết quả về PLC (bit xong / OK / NG / lỗi)" />
 
                 <TextBlock Text="FOV:" VerticalAlignment="Center" Margin="8,0,4,0" />
                 <TextBox Text="{Binding Run.Fov, UpdateSourceTrigger=PropertyChanged}" Width="32" VerticalAlignment="Center"
                          ToolTip="Vị trí chụp khi chạy / học mẫu bằng tay. Đường dẫn mẫu có {FOV} sẽ thay bằng số này. Chạy tự động: lấy từ thanh ghi FOV của PLC." />
-                <CheckBox Content="Lưu vào" IsChecked="{Binding Run.SaveResults}" VerticalAlignment="Center" Margin="8,0,4,0"
+                <CheckBox Content="Lưu vào" IsChecked="{Binding Run.SaveResults}" IsEnabled="{Binding IsUnlocked}" VerticalAlignment="Center" Margin="8,0,4,0"
                           ToolTip="Lưu ảnh và kết quả mỗi lần chạy từ camera" />
-                <TextBox Text="{Binding Run.SaveFolder, UpdateSourceTrigger=LostFocus}" Width="130" VerticalAlignment="Center" />
+                <TextBox Text="{Binding Run.SaveFolder, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding IsUnlocked}" Width="130" VerticalAlignment="Center" />
                 <Button IsEnabled="False" Content="&#10227; Chạy liên tục" />
                 <Button Content="&#9632; Dừng" Command="{Binding Run.StopCommand}" />
                 <Rectangle Width="1" Fill="{StaticResource VsBorderBrush}" Margin="6,2" />
 
                 <Button IsEnabled="False" Content="Vừa khung" />
+                <Rectangle Width="1" Fill="{StaticResource VsBorderBrush}" Margin="6,2" />
+
+                <!-- Mở khóa / khóa phần cài đặt bằng mật khẩu (MainWindow.xaml.cs: SettingsLock_Click) -->
+                <Button Click="SettingsLock_Click"
+                        ToolTip="Nhập mật khẩu để hiện tab Graph, tab Debug và sửa cài đặt. Bấm lại để khóa">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Content" Value="&#128274; Mở khóa cài đặt" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsUnlocked}" Value="True">
+                                    <Setter Property="Content" Value="&#128275; Khóa cài đặt" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </StackPanel>
         </Border>
 
@@ -207,7 +228,8 @@
 
                 <!-- Màn chính: bấm tab để chuyển giữa đồ thị (kéo thả tool) và màn Debug (kết quả lượt chạy vẽ lên ảnh) -->
                 <TabControl x:Name="MainTabs" Grid.Row="0" SelectionChanged="MainTabs_SelectionChanged">
-                    <TabItem x:Name="GraphTab" Header="Graph1.vgraph">
+                    <TabItem x:Name="GraphTab" Header="Graph1.vgraph"
+                             Visibility="{Binding IsUnlocked, Converter={StaticResource BoolToVis}}">
                         <DockPanel>
                             <!-- Thanh nhỏ trên đồ thị: nút ẩn / hiện cột Toolbox + Thuộc tính -->
                             <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="4,2">
@@ -229,11 +251,11 @@
                             <viewsGraph:GraphEditorView />
                         </DockPanel>
                     </TabItem>
-                    <TabItem x:Name="AutoTab" Header="Tự động"
+                    <TabItem x:Name="AutoTab" Header="Tự động" IsSelected="True"
                              ToolTip="Chạy tự động: trạng thái từng khuôn (nút Reset ở mỗi khuôn), log, ảnh vừa xử lý">
                         <viewsRun:AutoScreenView />
                     </TabItem>
-                    <TabItem Header="Debug"
+                    <TabItem Header="Debug" Visibility="{Binding IsUnlocked, Converter={StaticResource BoolToVis}}"
                              ToolTip="Ảnh của lượt vừa chạy (tự động hoặc chạy tay) + viền / vùng của mọi node, tâm và hướng vật, nhãn OK / NG">
                         <viewsRun:ImageViewerPanel Title="Debug" Display="{Binding Run.DebugDisplay}" />
                     </TabItem>
@@ -409,4 +431,4 @@
         </Grid>
     </DockPanel>
 
-</Window>
+</Window>

@@ -16,6 +16,7 @@ using UI.Graph;
 using UI.History;
 using UI.Properties;
 using UI.Run;
+using UI.Security;
 using UI.TestJobs;
 using UI.Toolbox;
 
@@ -105,9 +106,61 @@ namespace UI
             }
         }
 
+        // ================= KHÓA CÀI ĐẶT BẰNG MẬT KHẨU =================
+
+        /// <summary>
+        /// Đã mở khóa thì trả true ngay; chưa thì hỏi mật khẩu (lần đầu dùng: đặt mật khẩu). Mở khóa có hiệu lực tới khi bấm Khóa hoặc tắt app.
+        /// Mọi cửa sổ cài đặt phải gọi hàm này trước khi mở.
+        /// </summary>
+        private bool EnsureUnlocked()
+        {
+            if (_viewModel.IsUnlocked) return true;
+
+            var login = new SettingsLoginWindow(setup: !SettingsAccess.IsConfigured) { Owner = this };
+            if (login.ShowDialog() != true) return false;
+
+            _viewModel.IsUnlocked = true;
+            return true;
+        }
+
+        /// <summary>Nút trên thanh công cụ: đang khóa thì hỏi mật khẩu, đang mở thì khóa lại.</summary>
+        private void SettingsLock_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.IsUnlocked) LockSettings();
+            else EnsureUnlocked();
+        }
+
+        /// <summary>
+        /// Khóa lại: đóng các cửa sổ cài đặt, về tab Tự động, ẩn tab Graph / Debug.
+        /// Còn cửa sổ chưa đóng được (robot đang chạy, bấm Hủy khi hỏi lưu) thì chưa khóa.
+        /// </summary>
+        private void LockSettings()
+        {
+            _deviceWindow?.Close();
+            _plcMapWindow?.Close();
+            _robotWindow?.Close();
+            _autoCalWindow?.Close();
+            if (_deviceWindow != null || _plcMapWindow != null || _robotWindow != null || _autoCalWindow != null) return;
+
+            _viewModel.Editor.SelectedNodes.Clear();     // phím Delete không xóa nhầm node khi đồ thị đã ẩn
+            AutoTab.IsSelected = true;                   // phải rời tab Graph / Debug trước: ẩn tab đang chọn thì nội dung vẫn còn hiện
+            _viewModel.IsUnlocked = false;
+        }
+
+        /// <summary>Đổi mật khẩu cài đặt: nhập đúng mật khẩu hiện tại rồi đặt mật khẩu mới.</summary>
+        private void ChangeSettingsPassword_Click(object sender, RoutedEventArgs e)
+        {
+            var current = new SettingsLoginWindow(setup: false) { Owner = this, Title = "Nhập mật khẩu hiện tại" };
+            if (current.ShowDialog() != true) return;
+
+            if (new SettingsLoginWindow(setup: true) { Owner = this }.ShowDialog() == true)
+                MessageBox.Show(this, "Đã đổi mật khẩu cài đặt.", "Mật khẩu cài đặt");
+        }
+
         /// <summary>Mở cửa sổ cấu hình thiết bị. Đã mở rồi thì đưa lên phía trước, không mở thêm cửa sổ nữa.</summary>
         public void OpenDeviceConfig()
         {
+            if (!EnsureUnlocked()) return;
             if (_deviceWindow != null)
             {
                 _deviceWindow.Activate();
@@ -126,6 +179,7 @@ namespace UI
         /// <summary>Mở cửa sổ thả nổi "Robot + camera" (chỉ một cửa sổ). Không khóa cửa sổ chính, kéo đặt cạnh ảnh được.</summary>
         public void OpenRobotControl(DeviceViewModel? robot = null)
         {
+            if (!EnsureUnlocked()) return;
             if (_robotWindow != null)
             {
                 _robotWindow.Activate();
@@ -178,6 +232,7 @@ namespace UI
 
         private void OpenFovTable_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsureUnlocked()) return;
             var window = new FovTableWindow
             {
                 Owner = this,
@@ -202,6 +257,7 @@ namespace UI
         /// <summary>Mở cửa sổ bản đồ tín hiệu PLC (chỉ một cửa sổ).</summary>
         private void OpenPlcMap_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsureUnlocked()) return;
             if (_plcMapWindow != null)
             {
                 _plcMapWindow.Activate();
@@ -221,6 +277,7 @@ namespace UI
         /// <summary>Mở cửa sổ hiệu chuẩn tự động / chụp tại vị trí cố định (chỉ một cửa sổ).</summary>
         private void OpenAutoCalibration_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsureUnlocked()) return;
             if (_autoCalWindow != null)
             {
                 _autoCalWindow.Activate();
