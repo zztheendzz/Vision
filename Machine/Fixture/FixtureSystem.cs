@@ -82,7 +82,7 @@ namespace Machine.Fixture
         // Tìm khuôn đang bật theo số khuôn (vd 1 → khuôn 01)
         public FixtureUnit? Find(int fixtureNo) => Enabled.FirstOrDefault(u => u.FixtureNo == fixtureNo);
 
-        /// <summary>Kết nối tới khuôn vừa mất: trạng thái chưa biết, báo PLC "không được vào".</summary>
+        /// <summary>Kết nối tới khuôn vừa mất: trạng thái chưa biết, ghi D1001 = 0.</summary>
         public void OnLinkLost(Guid id)
         {
             // Mất kết nối khuôn → đánh dấu khuôn mất kết nối (báo 0 cho PLC, không cho mở)
