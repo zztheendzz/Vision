@@ -97,7 +97,7 @@ namespace Communication.Common.Config
             ("OpenAll",     "OPEN ALL – mở tất cả",      "OPEN_ALL",         "OPEN_ALL_OK",   "OPEN_ALL_ERROR_{SLOTS}"),
             ("CloseAll",    "CLOSE ALL – đóng tất cả",   "CLOSE_ALL",        "CLOSE_ALL_OK",  "CLOSE_ALL_ERROR_{SLOTS}"),
             ("CheckSensor", "CHECKSENSOR – kiểm cảm biến", "CHECKSENSOR_{SS}", "YES_{SS}",      "NO_{SS}"),
-            ("State",       "STATE – trạng thái slot",   "STATE_{SS}",       "",              ""),   // khuôn trả dòng kết quả slot (B_/P_/R_...), không phải OPENED/CLOSED
+            ("State",       "STATE – khuôn đang mở / đóng", "STATE_{SS}",    "OPENED_{SS}",   "CLOSED_{SS}"),   // khuôn trả OPENED (đang mở) / CLOSED (đang đóng)
             // START: {CODE} = mã QR, {NN} = số slot (khuôn 1 slot luôn 01), {SS} = số khuôn nếu cần.
             // Trả lời không theo mẫu: dòng bắt đầu START, kết thúc _OK / _ERROR là nhận.
             ("Start",       "START – bắt đầu test",      "START:{CODE}_{NN}", "",             ""),
