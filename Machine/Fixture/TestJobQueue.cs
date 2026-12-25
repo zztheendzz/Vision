@@ -354,11 +354,25 @@ namespace Machine.Fixture
         /// <summary>Khuôn báo trạng thái slot (B / P / R / F / I / E). Gọi khi FixtureUnit báo SlotResult.</summary>
         public void OnSlotResult(int fixtureNo, SlotState state)
         {
+            // Khuôn báo kết quả mà KHÔNG có mã (mất bản ghi, hàng do người đặt, lúc đặt hàng đợi trống...):
+            // vẫn coi như có mã – đánh dấu chờ gắp ra để vòng bắt tay mở khuôn cho robot gắp bình thường
+            if (state is SlotState.Pass or SlotState.Repair or SlotState.Fail or SlotState.Nan)
+            {
+                bool added;
+                lock (_lock) added = !_jobs.Any(j => j.FixtureNo == fixtureNo) && _needPickOut.Add(fixtureNo);
+                if (added)
+                {
+                    Log($"Khuôn {fixtureNo:00} báo {state.ToString().ToUpperInvariant()} nhưng không có mã: vẫn mở cho robot gắp ra");
+                    Changed?.Invoke();
+                    return;
+                }
+            }
+
             string? message = null;
             string? historyCode = null;
             lock (_lock)
             {
-                // Tìm mã đang test ở khuôn này; không có thì bỏ qua
+                // Tìm mã đang test ở khuôn này; không có thì bỏ qua (kết quả không có mã đã xử lý ở trên)
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
                 if (job == null) return;
                 // Có kết quả rồi → không còn chờ trả lời ASK lúc bật
@@ -490,11 +504,11 @@ namespace Machine.Fixture
 
         /// <summary>
         /// Hỏi trạng thái một khuôn khi bật tự động (gọi trên luồng giao diện):
-        ///  - STATE: khuôn trả OPENED / CLOSED → biết khuôn đang mở hay đóng.
+        ///  - STATE (chỉ khi sendState = true): khuôn trả OPENED / CLOSED → biết khuôn đang mở hay đóng.
         ///  - ASK (không xóa lỗi): mỗi slot trả B / P / F / R / I / E → cập nhật bản ghi mã (qua OnSlotResult) và ghi D1001.
         /// ASK không trả lời / không nối được thì giữ nguyên mã, ghi chú cần kiểm tra, KHÔNG gửi lại START.
         /// </summary>
-        public async Task ReconcileAsync(FixtureUnit fixture)
+        public async Task ReconcileAsync(FixtureUnit fixture, bool sendState = true)
         {
             int no = fixture.FixtureNo;
             lock (_lock)
@@ -505,7 +519,7 @@ namespace Machine.Fixture
             }
 
             // STATE: khuôn đang mở / đóng (OPENED_{SS} / CLOSED_{SS})
-            await fixture.RunCommandAsync(FixtureCommand.State);
+            if (sendState) await fixture.RunCommandAsync(FixtureCommand.State);
             // ASK: đang test / có kết quả; mỗi dòng B / P / F / R... đi qua OnSlotResult và xóa cờ chờ
             await fixture.AskAsync(reset: false);
 

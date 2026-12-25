@@ -69,6 +69,8 @@ namespace Machine.Fixture
         private double _safeZ;
         // Kiểm CHECKSENSOR của khuôn cùng với bit có hàng PLC trước khi đóng
         private bool _useSensor;
+        // Gửi STATE lúc bật tự động (Hs.UseState); tắt = khuôn chưa có lệnh STATE → đóng mọi khuôn chưa rõ / đang mở để biết trạng thái
+        private bool _useState;
         // Trễ trước khi đóng (Hs.CloseDelayMs)
         private int _closeDelay;
         // Chu kỳ đọc bit (Hs.PollMs)
@@ -141,6 +143,7 @@ namespace Machine.Fixture
             _useZ = Group("Hs.UseSafeZ") != "false";
             _safeZ = GroupInt("Hs.SafeZ", 450, -100000, 100000);
             _useSensor = Group("Hs.UseCheckSensor") == "true";
+            _useState = Group("Hs.UseState") == "true";
             _closeDelay = GroupInt("Hs.CloseDelayMs", 0, 0, 600000);
             _pollMs = GroupInt("Hs.PollMs", 50, 10, 1000);
             _enabledNo = null;
@@ -272,16 +275,19 @@ namespace Machine.Fixture
         /// Chờ robot lên cao: Z hiện tại (đọc trực tiếp từ robot đang kết nối) > Hs.SafeZ. Không giới hạn thời gian;
         /// chưa kết nối robot / đọc lỗi thì chờ tiếp (ghi log một lần). Tắt tự động thì thoát.
         /// </summary>
-        private Task WaitSafeZAsync(int no, CancellationToken ct)
+        private Task WaitSafeZAsync(int no, CancellationToken ct) => WaitSafeZAsync($"Khuôn {no:00}", ct);
+
+        /// <summary>Như trên; who = đối tượng ghi trong log (vd "Khuôn 03", "Bật tự động").</summary>
+        private Task WaitSafeZAsync(string who, CancellationToken ct)
         {
             if (!_useZ) return Task.CompletedTask;
             return WaitUntilAsync("z", async () =>
             {
                 var robot = _manager.ConnectedRobots().FirstOrDefault();
-                if (robot.Driver == null) return $"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...";
+                if (robot.Driver == null) return $"[khuôn - LỖI] {who}: chưa có robot kết nối để đọc Z, chờ...";
                 var p = await robot.Driver.GetCurrentPointAsync(ct);
-                if (!p.Ok) return $"[khuôn - LỖI] Khuôn {no:00}: không đọc được vị trí robot ({p.Error}), chờ...";
-                return p.Point.Z > _safeZ ? null : $"[khuôn] Khuôn {no:00}: chờ robot lên Z > {_safeZ} mới đóng.";
+                if (!p.Ok) return $"[khuôn - LỖI] {who}: không đọc được vị trí robot ({p.Error}), chờ...";
+                return p.Point.Z > _safeZ ? null : $"[khuôn] {who}: chờ robot lên Z > {_safeZ} mới đóng.";
             }, ct);
         }
 
@@ -641,7 +647,7 @@ namespace Machine.Fixture
         ///  1. Khuôn đã test xong: mở (theo luật trên / dưới) rồi ghi mã kết quả (2–5) vào D1001.
         ///  2. M741 = 1 (robot đang cầm hàng): mở MỌI khuôn trống đang đóng mở được theo luật trên / dưới (ưu tiên khuôn dưới).
         ///     Khuôn đang đóng, không có mã mà bit có hàng PLC = 1 thì không mở.
-        ///  3. Bit cho phép vào: giữ / hạ bit đang bật; chưa có bit nào thì bật cho 1 khuôn (M741 = 1: khuôn trống; = 0: khuôn test xong).
+        ///  3. Bit cho phép vào: giữ / hạ bit đang bật; chưa có bit nào thì bật cho 1 khuôn (M741 = 1: khuôn trống hoặc test xong; = 0: khuôn test xong).
         /// L1001 = 1: bỏ bước 1, 2 (không mở) và không bật bit mới.
         /// </summary>
         private async Task AutoOpenAsync(CancellationToken ct)
@@ -806,9 +812,10 @@ namespace Machine.Fixture
         /// <summary>
         /// Khi bật tự động:
         ///  1. Hạ mọi bit cho phép vào (M1161...): robot không vào đâu cho tới khi app bật lại; ghi D1001 = 0 mọi khuôn (bỏ mã cũ).
-        ///  2. Hỏi từng khuôn: STATE (OPENED / CLOSED → đang mở / đóng) rồi ASK (B / P / F... → mã đang test / kết quả cũ;
+        ///  2. Hỏi từng khuôn: STATE nếu bật Hs.UseState (OPENED / CLOSED → đang mở / đóng) rồi ASK (B / P / F... → mã đang test / kết quả cũ;
         ///     ghi kết quả xuống D1001 ngay, không xóa lỗi chờ xử lý).
-        ///  3. KHÔNG đóng tất cả. Chỉ sửa chỗ sai luật khuôn chồng: khuôn trên và khuôn dưới CÙNG mở → đóng khuôn trên.
+        ///  3. Có STATE: KHÔNG đóng tất cả, chỉ sửa chỗ sai luật khuôn chồng (khuôn trên và khuôn dưới CÙNG mở → đóng khuôn trên).
+        ///     Không dùng STATE (Hs.UseState tắt): chờ Z rồi đóng mọi khuôn chưa chắc đang đóng, để biết chắc trạng thái.
         ///     Sau đó vòng chính tự mở / bật bit theo luật.
         /// </summary>
         private async Task StartupAsync(CancellationToken ct)
@@ -823,8 +830,26 @@ namespace Machine.Fixture
             {
                 ct.ThrowIfCancellationRequested();
                 if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
-                try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d)); }
+                try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d, _useState)); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
+            }
+
+            // Không dùng STATE (khuôn chưa có lệnh này): chưa biết khuôn mở hay đóng → chờ robot lên Z rồi ĐÓNG mọi khuôn
+            // chưa chắc là đang đóng (khuôn trả B ở ASK đã biết là đóng). Khuôn lỗi chờ xử lý / mất kết nối thì bỏ qua.
+            if (!_useState)
+            {
+                var toClose = await OnUiAsync(() => list.Where(d => d.IsConnected && d.AutoFault == null && d.IsOpen != false).ToList());
+                if (toClose.Count > 0)
+                {
+                    _log($"[khuôn] Không dùng STATE: đóng {toClose.Count} khuôn chưa rõ trạng thái để biết chắc đang đóng.");
+                    await WaitSafeZAsync("Bật tự động", ct);
+                    foreach (var d in toClose)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await WaitUnpausedAsync($"Khuôn {d.FixtureNo:00} cần đóng lúc bật", ct);
+                        await CloseWithRetryAsync(d, automatic: false, "đóng lúc bật tự động (không dùng STATE)", ct);
+                    }
+                }
             }
 
             // Khuôn chồng cùng mở (sai luật) → đóng khuôn TRÊN

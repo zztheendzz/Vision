@@ -307,6 +307,8 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                     Bool("Hs.UseSafeZ", "Chờ robot lên cao (Z) mới đóng khuôn", true, "Bắt tay robot",
                          "Bật: sau khi robot báo bỏ hàng / gắp ra, app đọc Z hiện tại của robot (kết nối robot), chờ Z > ô dưới mới đóng. Không giới hạn thời gian."),
                     Int("Hs.SafeZ", "Độ cao Z an toàn để đóng khuôn (mm)", 450, -100000, 100000, "Bắt tay robot"),
+                    Bool("Hs.UseState", "Gửi STATE lúc bật tự động (khuôn trả OPENED / CLOSED)", false, "Bắt tay robot",
+                         "Bật: lúc bật tự động hỏi STATE để biết khuôn đang mở / đóng. Tắt (khuôn chưa có lệnh STATE): chờ robot lên Z rồi ĐÓNG mọi khuôn chưa biết là đang đóng, để biết chắc trạng thái."),
                     Bool("Hs.UseCheckSensor", "Gửi CHECKSENSOR trước khi đóng", false, "Bắt tay robot",
                          "Bật: trước khi đóng, gửi CHECKSENSOR cho khuôn và so với bit có hàng PLC (M100x). Khác nhau thì hỏi người dùng."),
                     Addr("Hs.FixtureReg", "Thanh ghi số khuôn robot vừa bỏ hàng vào / gắp hàng ra (SS)", "D642", "Bắt tay robot"),
