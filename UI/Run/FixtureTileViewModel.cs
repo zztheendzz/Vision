@@ -93,6 +93,7 @@ namespace UI.Run
         /// <summary>Chữ của bước mã test.</summary>
         private static string StepText(JobStep step) => step switch
         {
+            JobStep.Placed => "đã đặt hàng, chờ đóng",
             JobStep.Closed => "đã đóng, chờ START",
             JobStep.Started => "đang test",
             JobStep.Done => "test xong",

@@ -13,8 +13,9 @@ namespace Machine.Fixture
     ///        KHÔNG đóng tất cả: khuôn đang mở giữ nguyên; chỉ khi một chồng có CẢ khuôn trên lẫn dưới cùng mở thì đóng khuôn trên.
     ///   Vòng chính (mỗi Hs.PollMs):
     ///     L1001 (Hs.PauseBit) = 1: mở cửa sửa khuôn → KHÔNG gửi lệnh đóng / mở nào, không bật bit cho phép vào mới; về 0 thì chạy tiếp.
-    ///     M739 (Hs.PlacedBit) = 1: robot vừa BỎ HÀNG → đọc D642 → HẠ M739 → HẠ bit cho phép vào của khuôn đó → chờ robot lên Z > Hs.SafeZ
-    ///         → kiểm có hàng (M100x, và CHECKSENSOR nếu bật; khác nhau / không có hàng thì hỏi người) → ĐÓNG → chờ CLOSE OK → gắn mã QR → START.
+    ///     M739 (Hs.PlacedBit) = 1: robot vừa BỎ HÀNG → đọc D642 → HẠ M739 → HẠ bit cho phép vào của khuôn đó → GẮN MÃ QR đầu hàng đợi ngay
+    ///         → chờ robot lên Z > Hs.SafeZ → kiểm có hàng (M100x, và CHECKSENSOR nếu bật; khác nhau / không có hàng thì hỏi người,
+    ///         trống thì BỎ mã) → ĐÓNG → chờ CLOSE OK → START. Đóng không được: mã giữ ở khuôn, Reset xong tự đóng lại + START.
     ///     M740 (Hs.PickedBit) = 1: robot vừa GẮP HÀNG RA → đọc D642 → HẠ M740 → HẠ bit cho phép vào → gỡ mã → chờ Z > Hs.SafeZ
     ///         → kiểm KHÔNG còn hàng (M100x, CHECKSENSOR nếu bật; còn hàng / khác nhau thì hỏi người) → ĐÓNG.
     ///     M741 (Hs.HoldingBit) = 1: robot ĐANG CẦM HÀNG (robot tự hạ) → mở MỌI khuôn trống mở được theo luật khuôn trên / dưới.
@@ -132,8 +133,8 @@ namespace Machine.Fixture
             _plc = plc;
             _plcName = cfg.Name;
             _placedBit = placed;
-            _pickedBit = Group("Hs.PickedBit");//Robot vừa gắp ra 
-            _holdingBit = Group("Hs.HoldingBit");//Trên tay robot có hàng 
+            _pickedBit = Group("Hs.PickedBit");
+            _holdingBit = Group("Hs.HoldingBit");
             _pauseBit = Group("Hs.PauseBit");
             _reg = reg;
             _enableBase = enableBase;
@@ -275,7 +276,7 @@ namespace Machine.Fixture
         {
             if (!_useZ) return Task.CompletedTask;
             return WaitUntilAsync("z", async () =>
-            {   
+            {
                 var robot = _manager.ConnectedRobots().FirstOrDefault();
                 if (robot.Driver == null) return $"[khuôn - LỖI] Khuôn {no:00}: chưa có robot kết nối để đọc Z, chờ...";
                 var p = await robot.Driver.GetCurrentPointAsync(ct);
@@ -369,7 +370,8 @@ namespace Machine.Fixture
         }
 
         /// <summary>
-        /// M739 = 1: robot vừa BỎ HÀNG. Lấy khuôn (D642, hạ M739) → hạ bit cho phép vào → chờ Z → kiểm có hàng → (chờ L1001 = 0) → đóng → START.
+        /// M739 = 1: robot vừa BỎ HÀNG. Lấy khuôn (D642, hạ M739) → hạ bit cho phép vào → GẮN MÃ đầu hàng đợi ngay
+        /// → chờ Z → kiểm có hàng → (chờ L1001 = 0) → đóng → START.
         /// Lỗi riêng của khuôn: đánh dấu lỗi chờ xử lý, các khuôn khác chạy tiếp. Trả về lý do dừng chạy tự động chỉ khi lỗi chung.
         /// </summary>
         private async Task<string?> HandlePlacedAsync(CancellationToken ct)
@@ -390,6 +392,23 @@ namespace Machine.Fixture
             _log($"[khuôn] {_placedBit}=1 → robot vừa bỏ hàng vào khuôn {no:00} ({fixture.Name}): đã hạ {_placedBit}.");
             await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Closed, "robot đã bỏ hàng vào"); return true; });
 
+            // Gắn NGAY mã đầu hàng đợi vào khuôn (bước Placed): từ đây app biết khuôn có hàng, không coi là khuôn trống
+            string? assignError = _jobs.OnPlaced(no);
+            if (assignError != null) _log($"[khuôn - LỖI] {assignError}");
+
+            await CloseAndStartAsync(fixture, "robot đã bỏ hàng vào", ct);
+            return null;
+        }
+
+        /// <summary>
+        /// Khuôn có hàng (vừa đặt, hoặc đã đặt mà chưa đóng được – vd sau Reset): chờ Z → kiểm có hàng → (chờ L1001 = 0) → đóng → START.
+        /// Người xác nhận TRỐNG: BỎ mã vừa gắn, giữ khuôn mở làm khuôn trống. Đóng không được: khuôn lỗi chờ xử lý,
+        /// mã giữ ở bước Placed (Reset xong vòng chính tự đóng lại và START).
+        /// </summary>
+        private async Task CloseAndStartAsync(FixtureUnit fixture, string what, CancellationToken ct)
+        {
+            int no = fixture.FixtureNo;
+
             // Chờ robot lên cao rồi mới kiểm hàng và đóng
             await WaitSafeZAsync(no, ct);
             if (_closeDelay > 0) await Task.Delay(_closeDelay, ct);
@@ -398,19 +417,44 @@ namespace Machine.Fixture
             bool hasGoods = await CheckGoodsAsync(fixture, expectGoods: true);
             if (!hasGoods)
             {
-                // Người dùng xác nhận TRỐNG: giữ mở, coi là khuôn trống (vòng sau bật lại bit cho phép vào khi robot cầm hàng)
-                _log($"[khuôn] Người dùng xác nhận khuôn {no:00} TRỐNG: giữ mở, chờ robot bỏ hàng vào lại.");
+                // Người dùng xác nhận TRỐNG: BỎ mã vừa gắn, giữ mở làm khuôn trống (vòng sau bật lại bit cho phép vào khi robot cầm hàng)
+                _jobs.DropPlaced(no);
+                _log($"[khuôn] Người dùng xác nhận khuôn {no:00} TRỐNG: bỏ mã vừa gắn, giữ mở, chờ robot bỏ hàng vào lại.");
                 await OnUiAsync(() => { fixture.MarkDoor(DoorSignal.Empty, "người dùng xác nhận trống"); return true; });
-                return null;
+                return;
             }
 
             // L1001 = 1 thì chờ về 0 rồi mới đóng
             await WaitUnpausedAsync($"Khuôn {no:00} có hàng", ct);
-            if (!await CloseWithRetryAsync(fixture, automatic: true, "robot đã bỏ hàng vào", ct)) return null;
-            // Đã đóng: gắn mã QR đầu hàng đợi và gửi START (lỗi chỉ ghi log)
+            if (!await CloseWithRetryAsync(fixture, automatic: true, what, ct)) return;
+            // Đã đóng: dùng mã đã gắn (chưa có thì gắn mã đầu hàng đợi lúc này) và gửi START (lỗi chỉ ghi log)
             string? jobError = await _jobs.OnClosedAsync(no);
             if (jobError != null) _log($"[khuôn - LỖI] {jobError}");
-            return null;
+        }
+
+        /// <summary>
+        /// Khuôn đã đặt hàng, có mã mà chưa START (bước Placed) và không còn lỗi (vd vừa Reset sau lỗi đóng, hoặc app bật lại):
+        /// khuôn đang ĐÓNG → gửi START luôn; đang MỞ → chờ Z, kiểm có hàng, đóng rồi START. Chạy trong AutoOpenAsync (không tạm dừng).
+        /// </summary>
+        private async Task ResumePlacedAsync(CancellationToken ct)
+        {
+            var placed = await OnUiAsync(() => _fixtures()
+                .Where(d => d.IsConnected && d.AutoFault == null && d.IsOpen != null && _jobs.IsPlaced(d.FixtureNo)).ToList());
+            foreach (var d in placed)
+            {
+                ct.ThrowIfCancellationRequested();
+                int no = d.FixtureNo;
+                bool open = await OnUiAsync(() => d.IsOpen == true);
+                if (!open)
+                {
+                    _log($"[khuôn] Khuôn {no:00} đã đóng, có mã chưa START: gửi START.");
+                    string? jobError = await _jobs.OnClosedAsync(no);
+                    if (jobError != null) _log($"[khuôn - LỖI] {jobError}");
+                    continue;
+                }
+                _log($"[khuôn] Khuôn {no:00} đang mở, đã có hàng và mã nhưng chưa đóng (vd sau Reset): đóng và START.");
+                await CloseAndStartAsync(d, "đóng lại khuôn đã đặt hàng", ct);
+            }
         }
 
         /// <summary>
@@ -471,7 +515,7 @@ namespace Machine.Fixture
 
             string question = expectGoods
                 ? $"Robot vừa báo đã BỎ HÀNG vào khuôn {no:00} ({fixture.Name}).\n\n{detail}\n\nTrong khuôn CÓ HÀNG không?\n\n" +
-                  "Có: đóng khuôn và chạy START.\nKhông: giữ khuôn mở, chờ robot bỏ hàng vào."
+                  "Có: đóng khuôn và chạy START.\nKhông: BỎ mã vừa gắn, giữ khuôn mở, chờ robot bỏ hàng vào."
                 : $"Robot vừa báo đã GẮP HÀNG RA khỏi khuôn {no:00} ({fixture.Name}).\n\n{detail}\n\nTrong khuôn CÒN HÀNG không?\n\n" +
                   "Có (còn hàng): KHÔNG đóng, khuôn thành lỗi chờ xử lý; lấy hàng ra rồi bấm Reset khuôn.\nKhông (trống): đóng khuôn.";
             bool yes = await OnUiAsync(() => _confirm(question));
@@ -606,6 +650,9 @@ namespace Machine.Fixture
             _lastAutoOpen = DateTime.Now;
 
             await ReportFaultsAsync();
+
+            // Khuôn đã đặt hàng, có mã mà chưa đóng / chưa START (vd vừa Reset sau lỗi đóng): đóng và START
+            if (!_paused) await ResumePlacedAsync(ct);
 
             var (takeOut, closedEmpty) = await OnUiAsync(() =>
             {
@@ -774,9 +821,6 @@ namespace Machine.Fixture
                 if (!await OnUiAsync(() => d.IsConnected)) { _log($"[khuôn - LỖI] {d.Name} chưa kết nối, bỏ qua khi bật."); continue; }
                 try { await OnUiTaskAsync(() => _jobs.ReconcileAsync(d)); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { _log($"[khuôn - LỖI] Hỏi trạng thái {d.Name}: {ex.Message}"); }
-
-                //string? askError = await OnUiTaskAsync(() => d.AskAsync());// gửi lệnh ASK từng khuân 
-                //if (askError != null) _log($"[khuôn - LỖI] ASK {d.Name}: {askError}");
             }
 
             // Khuôn chồng cùng mở (sai luật) → đóng khuôn TRÊN

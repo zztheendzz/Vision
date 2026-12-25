@@ -9,6 +9,9 @@ namespace Machine.Fixture
     /// <summary>Bước của một mã đang gắn với một khuôn.</summary>
     public enum JobStep
     {
+        /// <summary>Robot đã đặt hàng vào khuôn (M739), đã gắn mã; khuôn CHƯA đóng, chưa gửi START.</summary>
+        // Đã đặt hàng, đã gắn mã, chưa đóng / chưa START
+        Placed,
         /// <summary>Đã gắn mã và khuôn đã đóng, đang gửi START (nếu app tắt giữa chừng thì không biết START đã đi chưa).</summary>
         // Đã đóng khuôn, đã gắn mã, CHƯA xác nhận START
         Closed,
@@ -37,7 +40,7 @@ namespace Machine.Fixture
         public int FixtureNo { get; set; }
         // Mã QR
         public string Code { get; set; } = "";
-        // Đang ở bước nào (Closed / Started / Done / NeedsCheck)
+        // Đang ở bước nào (Placed / Closed / Started / Done / NeedsCheck)
         public JobStep Step { get; set; }
         // Kết quả slot khuôn báo
         public SlotState Result { get; set; } = SlotState.Unknown;
@@ -61,8 +64,8 @@ namespace Machine.Fixture
     /// <summary>
     /// Mã QR do vision quét → khuôn test.
     ///  - Vision quét xong: mã vào HÀNG ĐỢI (theo thứ tự quét).
-    ///  - Robot đặt hàng vào khuôn N (số khuôn đọc từ D642) và khuôn đóng xong: lấy mã ĐẦU hàng đợi gắn vào khuôn N,
-    ///    gửi một lần "START:&lt;mã&gt;" tới khuôn N (không chờ trả lời, không gửi lại).
+    ///  - Robot đặt hàng vào khuôn N (M739, số khuôn đọc từ D642): lấy NGAY mã ĐẦU hàng đợi gắn vào khuôn N (bước Placed).
+    ///    Khuôn đóng xong: gửi một lần "START:&lt;mã&gt;" tới khuôn N. Người xác nhận khuôn trống → BỎ mã đó (không trả về hàng đợi).
     ///  - Khuôn báo kết quả: BUSY = đang test; PASS / FAIL... = xong; REPAIR = coi như chưa test, mã bị bỏ (sản phẩm quét lại khi test lại).
     ///  - Chưa có kết quả cuối thì không mở khuôn (khóa an toàn lúc chạy tự động).
     ///  - Khuôn báo xong (PASS / FAIL / REPAIR...): app tự mở khuôn cho robot gắp ra; robot gắp xong (bit có hàng PLC về 0), app kiểm trống rồi gỡ bản ghi.
@@ -211,10 +214,76 @@ namespace Machine.Fixture
             Changed?.Invoke();
         }
 
-        // ---------- Khuôn đóng: gắn mã, gửi START ----------
+        // ---------- Robot đặt hàng: gắn mã ----------
 
         /// <summary>
-        /// Robot đã đặt hàng và khuôn đã đóng xong: gắn mã đầu hàng đợi vào khuôn rồi gửi START một lần.
+        /// Gắn mã ĐẦU hàng đợi vào khuôn với bước cho trước (bên trong _lock). Mã cũ đã xong thì xóa; mã cũ chưa xong thì không gắn.
+        /// Trả về (bản ghi, null) hoặc (null, lý do).
+        /// </summary>
+        private (FixtureJob? Job, string? Error) AssignLocked(int fixtureNo, JobStep step, string when)
+        {
+            // Mã cũ của khuôn này (nếu có)
+            var old = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
+            // Mã cũ chưa xong → không gắn mã mới (tránh lẫn mã)
+            if (old != null && old.Step != JobStep.Done)
+                return (null, $"Khuôn {fixtureNo:00} còn mã {old.Code} chưa xong ({old.Step}), không gắn mã mới");
+            // Mã cũ đã xong → xóa đi
+            if (old != null) _jobs.Remove(old);
+            // Lấy mã ĐẦU TIÊN trong hàng đợi (mã quét sớm nhất chưa gắn)
+            var next = _queue.FirstOrDefault();
+            if (next == null) return (null, $"Khuôn {fixtureNo:00} {when} nhưng không có mã quét nào đang chờ");
+            _queue.Remove(next);
+            var job = new FixtureJob { FixtureNo = fixtureNo, Code = next.Code, Step = step, At = DateTime.Now };
+            _jobs.Add(job);
+            // Lưu ngay: app sập giữa chừng thì còn dấu vết
+            Save();
+            return (job, null);
+        }
+
+        /// <summary>
+        /// Robot vừa đặt hàng vào khuôn (M739): gắn NGAY mã đầu hàng đợi vào khuôn, bước Placed (chưa đóng, chưa START).
+        /// Trả về lý do nếu không gắn được (chỉ ghi nhật ký); null nếu đã gắn.
+        /// </summary>
+        public string? OnPlaced(int fixtureNo)
+        {
+            FixtureJob? job;
+            string? error;
+            lock (_lock) { (job, error) = AssignLocked(fixtureNo, JobStep.Placed, "robot đã đặt hàng"); }
+            if (job == null) return error;
+            Changed?.Invoke();
+            Log($"Khuôn {fixtureNo:00}: robot đặt hàng, gắn mã {job.Code}");
+            return null;
+        }
+
+        /// <summary>
+        /// Người xác nhận khuôn KHÔNG có hàng: BỎ mã vừa gắn (bước Placed) – xóa bản ghi, KHÔNG trả về hàng đợi.
+        /// Mã ở bước khác thì giữ nguyên.
+        /// </summary>
+        public void DropPlaced(int fixtureNo)
+        {
+            string? code = null;
+            lock (_lock)
+            {
+                var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo && j.Step == JobStep.Placed);
+                if (job == null) return;
+                code = job.Code;
+                _jobs.Remove(job);
+                Save();
+            }
+            Log($"[LỖI] Khuôn {fixtureNo:00} không có hàng (người xác nhận): BỎ mã {code}", error: true);
+            Changed?.Invoke();
+        }
+
+        /// <summary>Khuôn đang giữ mã đã đặt hàng mà chưa đóng / chưa START (bước Placed).</summary>
+        public bool IsPlaced(int fixtureNo)
+        {
+            lock (_lock) return _jobs.Any(j => j.FixtureNo == fixtureNo && j.Step == JobStep.Placed);
+        }
+
+        // ---------- Khuôn đóng: gửi START ----------
+
+        /// <summary>
+        /// Khuôn đã đóng xong: dùng mã đã gắn lúc robot đặt hàng (bước Placed); chưa có thì gắn mã đầu hàng đợi lúc này. Gửi START một lần.
         /// Trả về lý do nếu không gắn / không gửi được (chỉ để ghi nhật ký, không dừng chạy tự động); null nếu đã gửi.
         /// </summary>
         public async Task<string?> OnClosedAsync(int fixtureNo)
@@ -222,27 +291,21 @@ namespace Machine.Fixture
             FixtureJob job;
             lock (_lock)
             {
-                // Mã cũ của khuôn này (nếu có)
-                var old = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
-                // Mã cũ chưa xong → không gắn mã mới (tránh lẫn mã)
-                if (old != null && old.Step != JobStep.Done)
-                    return $"Khuôn {fixtureNo:00} còn mã {old.Code} chưa xong ({old.Step}), không gắn mã mới";
-                // Mã cũ đã xong → xóa đi
-                if (old != null) _jobs.Remove(old);
-
-                // Lấy mã ĐẦU TIÊN trong hàng đợi (mã quét sớm nhất chưa gắn)
-                var next = _queue.FirstOrDefault();
-                // Không có mã → báo lỗi (khuôn vẫn đóng, không START)
-                if (next == null)
-                    return $"Khuôn {fixtureNo:00} đã đóng nhưng không có mã quét nào đang chờ";
-                // Lấy mã ra khỏi hàng đợi
-                _queue.Remove(next);
-
-                // Tạo bản ghi: khuôn này đang giữ mã này, bước Closed
-                job = new FixtureJob { FixtureNo = fixtureNo, Code = next.Code, Step = JobStep.Closed, At = DateTime.Now };
-                _jobs.Add(job);
-                // Lưu TRƯỚC khi gửi START
-                Save();                                          // ghi trước khi gửi: crash giữa chừng thì còn dấu vết
+                // Mã đã gắn lúc robot đặt hàng → chuyển sang bước Closed; chưa có → gắn mã đầu hàng đợi bây giờ
+                var placed = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo && j.Step == JobStep.Placed);
+                if (placed != null)
+                {
+                    placed.Step = JobStep.Closed;
+                    placed.At = DateTime.Now;
+                    Save();                                      // lưu TRƯỚC khi gửi START
+                    job = placed;
+                }
+                else
+                {
+                    var (assigned, assignError) = AssignLocked(fixtureNo, JobStep.Closed, "đã đóng");
+                    if (assigned == null) return assignError;
+                    job = assigned;
+                }
             }
             Changed?.Invoke();
 
@@ -300,6 +363,8 @@ namespace Machine.Fixture
                 if (job == null) return;
                 // Có kết quả rồi → không còn chờ STATE
                 job.AwaitingState = false;
+                // Mã mới đặt hàng, chưa START: trạng thái khuôn báo là của lần trước → không áp vào mã này
+                if (job.Step == JobStep.Placed) return;
 
                 // Xử lý theo trạng thái slot khuôn báo
                 switch (state)
@@ -414,7 +479,7 @@ namespace Machine.Fixture
                 // Lý do không được mở theo bước của mã: chưa có kết quả / cần kiểm tra → chặn; còn lại (Done, không có mã) → được mở
                 return job?.Step switch
                 {
-                    JobStep.Closed or JobStep.Started => $"mã {job.Code} chưa có kết quả test, chưa được mở",
+                    JobStep.Placed or JobStep.Closed or JobStep.Started => $"mã {job.Code} chưa có kết quả test, chưa được mở",
                     JobStep.NeedsCheck => $"mã {job.Code} cần kiểm tra ({job.Note}), chưa được mở; xử lý trong cửa sổ 'Mã test'",
                     _ => null
                 };
@@ -439,7 +504,6 @@ namespace Machine.Fixture
 
             // Gửi STATE; trả lời của khuôn (B / P / F / R...) đi qua OnSlotResult và xóa cờ chờ
             await fixture.RunCommandAsync(FixtureCommand.State);
-
 
             string code;
             lock (_lock)

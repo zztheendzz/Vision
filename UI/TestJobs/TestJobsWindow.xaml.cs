@@ -67,6 +67,7 @@ namespace UI.TestJobs
 
         private static string StepText(JobStep s) => s switch
         {
+            JobStep.Placed => "Đã đặt hàng, chờ đóng",
             JobStep.Closed => "Đã đóng, gửi START",
             JobStep.Started => "Đang test",
             JobStep.Done => "Có kết quả",

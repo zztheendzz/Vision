@@ -453,8 +453,14 @@ namespace Machine.Fixture
                 OpenFaulted = false;                                    // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
                 ClearAutoFault();                                       // người đã xử lý xong: khuôn dùng lại trong chạy tự động
                 // Reset xong: ghi kết quả slot đã trả lời xuống PLC (B → 0, P → 2, R → 3, F → 4, I → 5, E → 6)
-                foreach (var s in _slots.Where(x => _askSeen.Contains(x.Number)))
+                var answered = _slots.Where(x => _askSeen.Contains(x.Number)).ToList();
+                foreach (var s in answered)
                     await WriteSlotResultAsync(s.Number, s.State);
+                // Cập nhật tín hiệu cửa (Door) cho khớp mã vừa ghi, để vòng bắt tay không ghi đè
+                // (vd khuôn hết lỗi mà Door còn Fault → vòng bắt tay sẽ ghi D1001 = 0, mất kết quả vừa ghi)
+                if (answered.Any(x => x.State == SlotState.Error)) Door = DoorSignal.Fault;
+                else if (answered.Any(x => x.State is SlotState.Pass or SlotState.Repair or SlotState.Fail or SlotState.Nan)) Door = DoorSignal.Results;
+                else if (answered.Count > 0 && answered.All(x => x.State == SlotState.Busy)) Door = DoorSignal.Closed;
                 // Cập nhật trạng thái hiển thị theo trả lời (slot đang test đã chuyển khuôn sang "Đang đóng" ở ApplyLine)
                 // Chữ trạng thái theo cửa hiện tại
                 StateText = IsOpen == true ? "Đang mở" : IsOpen == false ? "Đang đóng" : "Chưa rõ";
