@@ -21,7 +21,7 @@ namespace Machine.Fixture
     ///     M741 (Hs.HoldingBit) = 1: robot ĐANG CẦM HÀNG (robot tự hạ) → mở MỌI khuôn trống mở được theo luật khuôn trên / dưới.
     ///     Khuôn test xong → mở (theo luật trên / dưới) → ghi MÃ KẾT QUẢ (2–5) vào D1001.
     ///     Bit cho phép vào (M1161 + số khuôn − 1): MỖI LÚC CHỈ 1 BIT = 1, chỉ bật cho khuôn đã mở xong.
-    ///         M741 = 1 → khuôn trống đang mở (không có thì khuôn đã test xong); M741 = 0 → khuôn đã test xong đang mở. Ưu tiên khuôn dưới.
+    ///         M741 = 1 → khuôn trống hoặc khuôn đã test xong đang mở; M741 = 0 → chỉ khuôn đã test xong đang mở. Ưu tiên khuôn dưới.
     ///   D1001 chỉ là thông tin kết quả, KHÔNG phải điều kiện cho robot vào (robot vào theo bit cho phép vào):
     ///     0 (chưa có kết quả), 2–5 (kết quả), 6 (khuôn lỗi / mất kết nối). Không ghi mã EMPTY nữa.
     ///   Đóng không được sau vài lần → khuôn "lỗi chờ xử lý"; bấm Reset khuôn để dùng lại.
@@ -715,8 +715,8 @@ namespace Machine.Fixture
         /// <summary>
         /// Bit cho phép vào (mỗi lúc chỉ 1 bit = 1):
         ///  - Đang bật cho một khuôn: khuôn đó không còn mở bình thường (đóng, lỗi, mất kết nối, lỗi chờ xử lý) → hạ; còn lại giữ nguyên.
-        ///  - Chưa bật bit nào (và không tạm dừng): M741 = 1 → khuôn TRỐNG đang mở, không có thì khuôn ĐÃ TEST XONG (robot 2 tay gắp ra trước);
-        ///    M741 = 0 → khuôn ĐÃ TEST XONG đang mở (đã ghi mã kết quả).
+        ///  - Chưa bật bit nào (và không tạm dừng): M741 = 1 → khuôn TRỐNG hoặc khuôn ĐÃ TEST XONG đang mở (robot 2 tay);
+        ///    M741 = 0 → chỉ khuôn ĐÃ TEST XONG đang mở (đã ghi mã kết quả).
         ///    Ưu tiên khuôn dưới, rồi số khuôn nhỏ.
         /// </summary>
         private async Task UpdateEnableAsync(bool holding)
@@ -741,20 +741,17 @@ namespace Machine.Fixture
             {
                 var enabled = _fixtures();
                 var ready = enabled.Where(d => d.IsOpen == true && d.Abnormality() == null).ToList();
-                FixtureUnit? First(IEnumerable<FixtureUnit> pool)
-                    => pool.OrderByDescending(d => IsLower(d, enabled)).ThenBy(d => d.FixtureNo).FirstOrDefault();
-                var empty = First(ready.Where(d => IsEmpty(d) && d.Door != DoorSignal.Results));
-                var results = First(ready.Where(d => _jobs.NeedsPickOut(d.FixtureNo) && d.Door == DoorSignal.Results));
-                // M741 = 1: khuôn trống trước; KHÔNG có khuôn trống nào mở được thì cho vào khuôn đã test xong (robot 2 tay: gắp ra bằng tay kia)
-                // M741 = 0: khuôn đã test xong
-                return holding && empty != null ? (empty, true) : (results, false);
+                // Khuôn đã test xong (đã ghi mã kết quả): robot gắp ra – dùng cả khi M741 = 1 (robot 2 tay: gắp ra bằng tay kia)
+                var pool = ready.Where(d => _jobs.NeedsPickOut(d.FixtureNo) && d.Door == DoorSignal.Results).ToList();
+                // M741 = 1: thêm khuôn trống (robot thả hàng vào)
+                if (holding) pool.AddRange(ready.Where(d => IsEmpty(d) && d.Door != DoorSignal.Results));
+                var pick = pool.OrderByDescending(d => IsLower(d, enabled)).ThenBy(d => d.FixtureNo).FirstOrDefault();
+                return (pick, pick != null && IsEmpty(pick));
             });
 
             if (candidate != null)
             {
-                await WriteEnableAsync(candidate.FixtureNo, true, isEmpty ? "robot đang cầm hàng, khuôn trống đã mở"
-                    : holding ? "robot đang cầm hàng nhưng không có khuôn trống: cho vào khuôn đã test xong để gắp ra"
-                    : "khuôn đã test xong, đã mở");
+                await WriteEnableAsync(candidate.FixtureNo, true, isEmpty ? "robot đang cầm hàng, khuôn trống đã mở" : "khuôn đã test xong, đã mở");
                 ClearNote("holding");
             }
             else if (holding)
