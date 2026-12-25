@@ -9,7 +9,7 @@ namespace Machine.Fixture
 {
     /// <summary>
     /// Bắt tay robot ↔ khuôn test khi chạy tự động.
-    ///   Bật: ghi 0 vào thanh ghi khuôn (D1001...) và hạ MỌI bit cho phép vào (M1161...), hỏi STATE từng khuôn.
+    ///   Bật: ghi 0 vào thanh ghi khuôn (D1001...) và hạ MỌI bit cho phép vào (M1161...), hỏi STATE (mở / đóng) và ASK (đang test / kết quả) từng khuôn.
     ///        KHÔNG đóng tất cả: khuôn đang mở giữ nguyên; chỉ khi một chồng có CẢ khuôn trên lẫn dưới cùng mở thì đóng khuôn trên.
     ///   Vòng chính (mỗi Hs.PollMs):
     ///     L1001 (Hs.PauseBit) = 1: mở cửa sửa khuôn → KHÔNG gửi lệnh đóng / mở nào, không bật bit cho phép vào mới; về 0 thì chạy tiếp.
@@ -806,7 +806,8 @@ namespace Machine.Fixture
         /// <summary>
         /// Khi bật tự động:
         ///  1. Hạ mọi bit cho phép vào (M1161...): robot không vào đâu cho tới khi app bật lại; ghi D1001 = 0 mọi khuôn (bỏ mã cũ).
-        ///  2. Hỏi STATE từng khuôn (biết đang mở / đóng, mã đang test / kết quả cũ).
+        ///  2. Hỏi từng khuôn: STATE (OPENED / CLOSED → đang mở / đóng) rồi ASK (B / P / F... → mã đang test / kết quả cũ;
+        ///     ghi kết quả xuống D1001 ngay, không xóa lỗi chờ xử lý).
         ///  3. KHÔNG đóng tất cả. Chỉ sửa chỗ sai luật khuôn chồng: khuôn trên và khuôn dưới CÙNG mở → đóng khuôn trên.
         ///     Sau đó vòng chính tự mở / bật bit theo luật.
         /// </summary>

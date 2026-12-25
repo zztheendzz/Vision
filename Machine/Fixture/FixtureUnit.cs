@@ -379,11 +379,16 @@ namespace Machine.Fixture
         /// <summary>
         /// RESET khuôn: gửi lệnh hỏi (ASK). Khuôn trả mỗi slot một dòng {TT}_{SS}_{NN} (B / P / F / R / I / E), về kết nối lệnh
         /// hoặc về cổng nhận (TCP Split): dòng nào đến trước cũng được. Mỗi dòng cập nhật slot như một dòng kết quả
-        /// (đang test → coi là đóng; kết quả → báo hàng đợi mã). Không mở / đóng, không ghi PLC kết quả.
+        /// (đang test → coi là đóng; kết quả → báo hàng đợi mã). Không gửi lệnh mở / đóng.
         /// Dòng trả lời đầu chờ tối đa thời gian chờ trả lời chung (mặc định 20 giây). null = đã nhận trả lời, ngược lại là lý do.
+        /// Khuôn trả lời thì ghi kết quả từng slot xuống D1001 (B → 0, P → 2, R → 3, F → 4, I → 5, E → 6).
+        /// reset = true (nút Reset): thêm xóa lỗi chờ xử lý / khóa mở lỗi.
+        /// reset = false (hỏi lúc bật tự động): giữ cờ lỗi cho người kiểm tra.
         /// </summary>
-        public async Task<string?> AskAsync()
+        public async Task<string?> AskAsync(bool reset = true)
         {
+            // Tên lần hỏi hiện trong log / giao diện
+            string label = reset ? "RESET" : "ASK (bật tự động)";
             // Chưa nối khuôn → báo lỗi
             if (Transport is not { } transport)
             {
@@ -393,8 +398,8 @@ namespace Machine.Fixture
             // Chạy tự động vẫn RESET được: chờ lệnh đang chạy (đóng / mở / kiểm hàng) xong rồi mới hỏi
             if (Busy)
             {
-                SetMessage("RESET: chờ lệnh đang chạy xong...");
-                if (!await WaitIdleAsync()) return "khuôn bận quá lâu, chưa RESET được";
+                SetMessage($"{label}: chờ lệnh đang chạy xong...");
+                if (!await WaitIdleAsync()) return $"khuôn bận quá lâu, chưa {label} được";
             }
 
             // Chuẩn bị: chữ lệnh, thời gian chờ, kênh TCP
@@ -408,8 +413,8 @@ namespace Machine.Fixture
             var done = _askDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                Log("GỬI", text + (tcp != null ? RawTrace.Visible(tcp.TxTerminator) : "") + " (RESET)");
-                SetMessage($"RESET: gửi {text}");
+                Log("GỬI", text + (tcp != null ? RawTrace.Visible(tcp.TxTerminator) : "") + $" ({label})");
+                SetMessage($"{label}: gửi {text}");
 
                 List<string> lines = new();
                 using var stop = new CancellationTokenSource();
@@ -436,7 +441,7 @@ namespace Machine.Fixture
                 foreach (string line in lines)
                 {
                     Log("NHẬN", line + (tcp != null ? RawTrace.Visible(tcp.RxTerminator) : ""));
-                    if (!ApplyLine(line)) Log("INFO", $"RESET: dòng không khớp mẫu kết quả: {line}");
+                    if (!ApplyLine(line)) Log("INFO", $"{label}: dòng không khớp mẫu kết quả: {line}");
                 }
 
                 // Đếm số slot đã trả lời
@@ -445,14 +450,18 @@ namespace Machine.Fixture
                 if (seen == 0)
                 {
                     string why = $"khuôn không trả lời {text} trong {timeoutMs / 1000} giây";
-                    SetMessage("RESET: " + why);
-                    Log("LỖI", "RESET: " + why);
+                    SetMessage($"{label}: {why}");
+                    Log("LỖI", $"{label}: {why}");
                     return why;
                 }
 
-                OpenFaulted = false;                                    // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
-                ClearAutoFault();                                       // người đã xử lý xong: khuôn dùng lại trong chạy tự động
-                // Reset xong: ghi kết quả slot đã trả lời xuống PLC (B → 0, P → 2, R → 3, F → 4, I → 5, E → 6)
+                // Chỉ nút Reset: xóa lỗi (hỏi lúc bật tự động thì giữ cờ lỗi cho người kiểm tra)
+                if (reset)
+                {
+                    OpenFaulted = false;                                // khuôn đã trả lời: bỏ khóa "mở lỗi" với khuôn kề
+                    ClearAutoFault();                                   // người đã xử lý xong: khuôn dùng lại trong chạy tự động
+                }
+                // Ghi kết quả slot đã trả lời xuống PLC (B → 0, P → 2, R → 3, F → 4, I → 5, E → 6)
                 var answered = _slots.Where(x => _askSeen.Contains(x.Number)).ToList();
                 foreach (var s in answered)
                     await WriteSlotResultAsync(s.Number, s.State);
@@ -466,14 +475,14 @@ namespace Machine.Fixture
                 StateText = IsOpen == true ? "Đang mở" : IsOpen == false ? "Đang đóng" : "Chưa rõ";
                 // Tóm tắt trạng thái các slot để hiển thị
                 string states = string.Join(", ", _slots.Select(x => $"{x.Number}:{x.State.ToString().ToUpperInvariant()}"));
-                SetMessage($"RESET: {seen}/{_slots.Count} slot trả lời ({states})");
+                SetMessage($"{label}: {seen}/{_slots.Count} slot trả lời ({states})");
                 // Thiếu slot trả lời → trả lỗi; đủ → null
                 return seen < _slots.Count ? $"chỉ {seen}/{_slots.Count} slot trả lời" : null;
             }
             catch (Exception ex)
             {
-                SetMessage("RESET lỗi: " + ex.Message);
-                Log("LỖI", "RESET: " + ex.Message);
+                SetMessage($"{label} lỗi: {ex.Message}");
+                Log("LỖI", $"{label}: {ex.Message}");
                 return ex.Message;
             }
             finally

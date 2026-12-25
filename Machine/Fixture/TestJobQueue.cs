@@ -49,7 +49,7 @@ namespace Machine.Fixture
         // Ghi chú (lý do cần kiểm tra...)
         public string Note { get; set; } = "";
 
-        // Đang chờ khuôn trả lời STATE lúc bật (không lưu xuống file)
+        // Đang chờ khuôn trả lời ASK lúc bật tự động (không lưu xuống file)
         [JsonIgnore] public bool AwaitingState { get; set; }
     }
 
@@ -361,7 +361,7 @@ namespace Machine.Fixture
                 // Tìm mã đang test ở khuôn này; không có thì bỏ qua
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == fixtureNo);
                 if (job == null) return;
-                // Có kết quả rồi → không còn chờ STATE
+                // Có kết quả rồi → không còn chờ trả lời ASK lúc bật
                 job.AwaitingState = false;
                 // Mã mới đặt hàng, chưa START: trạng thái khuôn báo là của lần trước → không áp vào mã này
                 if (job.Step == JobStep.Placed) return;
@@ -489,21 +489,25 @@ namespace Machine.Fixture
         // ---------- Khôi phục khi bật ----------
 
         /// <summary>
-        /// Hỏi STATE một khuôn. Trả lời B/P/F/R cập nhật bản ghi (qua OnSlotResult). Không trả lời / không nối được thì
-        /// giữ nguyên, ghi chú cần kiểm tra, KHÔNG gửi lại START. Gọi trên luồng giao diện.
+        /// Hỏi trạng thái một khuôn khi bật tự động (gọi trên luồng giao diện):
+        ///  - STATE: khuôn trả OPENED / CLOSED → biết khuôn đang mở hay đóng.
+        ///  - ASK (không xóa lỗi): mỗi slot trả B / P / F / R / I / E → cập nhật bản ghi mã (qua OnSlotResult) và ghi D1001.
+        /// ASK không trả lời / không nối được thì giữ nguyên mã, ghi chú cần kiểm tra, KHÔNG gửi lại START.
         /// </summary>
         public async Task ReconcileAsync(FixtureUnit fixture)
         {
             int no = fixture.FixtureNo;
             lock (_lock)
             {
-                // Đánh dấu đang chờ khuôn trả lời STATE
+                // Đánh dấu đang chờ khuôn trả lời ASK (dòng kết quả slot)
                 var job = _jobs.FirstOrDefault(j => j.FixtureNo == no);
                 if (job != null) job.AwaitingState = true;
             }
 
-            // Gửi STATE; trả lời của khuôn (B / P / F / R...) đi qua OnSlotResult và xóa cờ chờ
+            // STATE: khuôn đang mở / đóng (OPENED_{SS} / CLOSED_{SS})
             await fixture.RunCommandAsync(FixtureCommand.State);
+            // ASK: đang test / có kết quả; mỗi dòng B / P / F / R... đi qua OnSlotResult và xóa cờ chờ
+            await fixture.AskAsync(reset: false);
 
             string code;
             lock (_lock)
@@ -517,11 +521,11 @@ namespace Machine.Fixture
                 if (job.Step is JobStep.Closed or JobStep.Started)
                 {
                     job.Step = JobStep.NeedsCheck;
-                    job.Note = "Khuôn không trả lời STATE khi bật lại";
+                    job.Note = "Khuôn không trả lời ASK khi bật lại";
                 }
                 Save();
             }
-            Log($"Khuôn {no:00} không trả lời STATE: giữ mã {code}, chờ kiểm tra", error: true);
+            Log($"Khuôn {no:00} không trả lời ASK: giữ mã {code}, chờ kiểm tra", error: true);
             Changed?.Invoke();
         }
 
