@@ -47,6 +47,13 @@ namespace UI
                 var last = e.NewItems[^1];
                 Dispatcher.BeginInvoke(() => { try { CommGrid.ScrollIntoView(last); } catch { } });
             };
+            // Nhật ký giao tiếp màn Tự động (nửa trên cột Log): tự cuộn tới dòng mới nhất
+            _viewModel.Devices.AutoCommLog.CollectionChanged += (_, e) =>
+            {
+                if (e.NewItems is not { Count: > 0 }) return;
+                var last = e.NewItems[^1];
+                Dispatcher.BeginInvoke(() => { try { AutoCommGrid.ScrollIntoView(last); } catch { } });
+            };
 
             // Còn thay đổi chưa lưu thì hỏi; chọn Hủy thì không đóng
             Closing += (_, e) =>

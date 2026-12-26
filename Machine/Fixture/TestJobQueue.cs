@@ -1,4 +1,5 @@
-﻿using Communication.Common.Config;
+﻿using Communication.Common;
+using Communication.Common.Config;
 using Communication.Fixtures;
 using Machine.Records;
 using System.Text.Json;
@@ -174,6 +175,8 @@ namespace Machine.Fixture
                 Save();
             }
             Log($"Vision quét mã {code}: vào hàng đợi");
+            // Nhật ký giao tiếp (màn Tự động): mã vision vừa đọc
+            CommTrace.Write("Vision", "MÃ", code + (duplicate != null ? $" (TRÙNG: {duplicate})" : ""));
             if (duplicate != null) _log("CẢNH BÁO", $"Mã {code} bị TRÙNG ({duplicate}): vẫn đưa vào hàng đợi");
             Changed?.Invoke();
         }

@@ -98,13 +98,24 @@ namespace UI.Devices
         /// </summary>
         public ObservableCollection<LogLine> CommLog { get; } = new();
 
+        /// <summary>
+        /// Nhật ký giao tiếp cho màn Tự động (nửa trên cột Log): như CommLog nhưng BỎ robot (đọc vị trí liên tục khi chờ Z),
+        /// gồm PLC, khuôn test, scanner và kết quả vision. Giữ tối đa 1000 dòng gần nhất.
+        /// </summary>
+        public ObservableCollection<LogLine> AutoCommLog { get; } = new();
+
         private void AddCommLog(string source, string kind, string text)
         {
             var line = new LogLine(DateTime.Now.ToString("HH:mm:ss.fff"), source, kind, text);
+            // Dòng của robot không đưa vào nhật ký màn Tự động
+            bool robot = _catalog.Devices.Any(d => d.Type == DeviceType.Robot && d.Name == source);
             void Add()
             {
                 CommLog.Add(line);
                 while (CommLog.Count > 2000) CommLog.RemoveAt(0);
+                if (robot) return;
+                AutoCommLog.Add(line);
+                while (AutoCommLog.Count > 1000) AutoCommLog.RemoveAt(0);
             }
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
             if (dispatcher == null || dispatcher.CheckAccess()) Add();
@@ -121,6 +132,10 @@ namespace UI.Devices
 
         [RelayCommand]
         private void ClearCommLog() => CommLog.Clear();
+
+        /// <summary>Xóa nhật ký giao tiếp của màn Tự động.</summary>
+        [RelayCommand]
+        private void ClearAutoCommLog() => AutoCommLog.Clear();
 
         [RelayCommand]
         private void CopyCommLog()

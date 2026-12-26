@@ -407,10 +407,11 @@
                                        RedoEraseCommand="{Binding Roi.RedoSketchAreaCommand}" />
             </Grid>
 
-            <!-- Cột phải khi ở tab Tự động: log (cùng nội dung tab Output), tự cuộn xuống dòng mới nhất -->
-            <DockPanel Grid.Column="4" Background="{StaticResource VsPanelBrush}">
-                <DockPanel.Style>
-                    <Style TargetType="DockPanel">
+            <!-- Cột phải khi ở tab Tự động, chia 2 theo chiều ngang:
+                 trên = giao tiếp (đọc / ghi PLC, gửi / nhận khuôn, kết quả vision) có giờ; dưới = log (cùng nội dung tab Output) -->
+            <Grid Grid.Column="4" Background="{StaticResource VsPanelBrush}">
+                <Grid.Style>
+                    <Style TargetType="Grid">
                         <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsSelected, ElementName=AutoTab}" Value="True">
@@ -418,16 +419,50 @@
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </DockPanel.Style>
-                <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="8,4">
-                    <TextBlock Text="Log" FontWeight="SemiBold" Foreground="{StaticResource VsTextBrush}" />
-                </Border>
-                <TextBox IsReadOnly="True" BorderThickness="0" Background="{StaticResource VsWindowBrush}"
-                         Foreground="{StaticResource VsTextBrush}" FontFamily="Consolas" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         Text="{Binding Run.OutputText, Mode=OneWay}"
-                         TextChanged="OutputBox_TextChanged" />
-            </DockPanel>
+                </Grid.Style>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="80" />
+                    <RowDefinition Height="4" />
+                    <RowDefinition Height="*" MinHeight="80" />
+                </Grid.RowDefinitions>
+
+                <!-- Trên: giao tiếp PLC / khuôn / vision (không có robot) -->
+                <DockPanel Grid.Row="0">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="8,4">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Xóa" Padding="8,0"
+                                    Command="{Binding Devices.ClearAutoCommLogCommand}" />
+                            <TextBlock Text="Giao tiếp: PLC · khuôn · vision" FontWeight="SemiBold"
+                                       Foreground="{StaticResource VsTextBrush}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <DataGrid x:Name="AutoCommGrid" ItemsSource="{Binding Devices.AutoCommLog}"
+                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                              HeadersVisibility="Column" FontFamily="Consolas" SelectionMode="Extended"
+                              EnableRowVirtualization="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Giờ" Binding="{Binding Time}" Width="95" />
+                            <DataGridTextColumn Header="Thiết bị" Binding="{Binding Source}" Width="110" />
+                            <DataGridTextColumn Header="Hướng" Binding="{Binding Kind}" Width="55" />
+                            <DataGridTextColumn Header="Nội dung" Binding="{Binding Text}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+
+                <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" />
+
+                <!-- Dưới: log như cũ, tự cuộn xuống dòng mới nhất -->
+                <DockPanel Grid.Row="2">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource VsPanelHeaderBrush}" Padding="8,4">
+                        <TextBlock Text="Log" FontWeight="SemiBold" Foreground="{StaticResource VsTextBrush}" />
+                    </Border>
+                    <TextBox IsReadOnly="True" BorderThickness="0" Background="{StaticResource VsWindowBrush}"
+                             Foreground="{StaticResource VsTextBrush}" FontFamily="Consolas" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             Text="{Binding Run.OutputText, Mode=OneWay}"
+                             TextChanged="OutputBox_TextChanged" />
+                </DockPanel>
+            </Grid>
         </Grid>
     </DockPanel>
 

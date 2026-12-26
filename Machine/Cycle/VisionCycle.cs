@@ -1,4 +1,5 @@
 ﻿using Communication.Camera;
+using Communication.Common;
 using Communication.Plc;
 using HalconDotNet;
 using Machine.Fov;
@@ -443,6 +444,8 @@ namespace Machine.Cycle
                 string verdict = ok ? $"OK ({bit})" : $"NG ({bit})" + (result.Verdict == RunVerdict.Error ? " – do lỗi" : "");
                 _log($"[tự động] FOV {fov}, {camera}: đọc FOV {msFov} ms · xử lý {msProcess} ms · " +
                      $"báo PLC {msReport} ms · tổng {ms} ms → {verdict}");
+                // Nhật ký giao tiếp (màn Tự động): kết quả vision của lượt này
+                CommTrace.Write("Vision", ok ? "OK" : "NG", $"FOV {fov}, {camera}: {verdict}, {ms} ms");
                 if (ms > SlowWarnMs)
                     _log($"[tự động] ⚠ Lượt chậm: {ms} ms (ngưỡng {SlowWarnMs} ms).");
                 return null;
