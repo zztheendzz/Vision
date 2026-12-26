@@ -16,9 +16,12 @@
         d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel}"
         Height="850"
         Width="1450"
+        Icon="Assets/app.ico"
         Background="#FF2D2D30"
-        Foreground="#FFCCCCCC">
-
+        Foreground="#FFCCCCCC"
+        
+        >
+        
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
