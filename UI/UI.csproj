@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+	  <Resource Include="Assets\app.ico" />
     <Compile Remove="Services\**" />
     <EmbeddedResource Remove="Services\**" />
     <None Remove="Services\**" />
