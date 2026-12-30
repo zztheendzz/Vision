@@ -21,7 +21,7 @@
         Foreground="#FFCCCCCC"
         
         >
-        
+
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -144,7 +144,7 @@
 
                 <!-- Mở khóa / khóa phần cài đặt bằng mật khẩu (MainWindow.xaml.cs: SettingsLock_Click) -->
                 <Button Click="SettingsLock_Click"
-                        ToolTip="Nhập mật khẩu để hiện tab Graph, tab Debug và sửa cài đặt. Bấm lại để khóa">
+                        ToolTip="Nhập mật khẩu để hiện tab Graph, tab Debug và sửa cài đặt. Bấm lại để khóa. Đang chạy tự động thì không mở khóa được">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Content" Value="&#128274; Mở khóa cài đặt" />

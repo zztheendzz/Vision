@@ -60,6 +60,13 @@ namespace UI
                 if (!_viewModel.ConfirmDiscardOrSave()) e.Cancel = true;
             };
 
+            // Bắt đầu chạy tự động mà cài đặt đang mở khóa thì khóa lại ngay
+            _viewModel.Run.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(_viewModel.Run.IsAuto) && _viewModel.Run.IsAuto && _viewModel.IsUnlocked)
+                    LockSettings();
+            };
+
             // Dựng xong cửa sổ: ẩn / hiện cột Toolbox theo tab đang chọn
             Loaded += (_, _) => UpdateLeftPanel();
 
@@ -116,11 +123,19 @@ namespace UI
 
         /// <summary>
         /// Đã mở khóa thì trả true ngay; chưa thì hỏi mật khẩu (mặc định hoặc tự đặt). Mở khóa có hiệu lực tới khi bấm Khóa hoặc tắt app.
-        /// Mọi cửa sổ cài đặt phải gọi hàm này trước khi mở.
+        /// Mọi cửa sổ cài đặt phải gọi hàm này trước khi mở. Đang chạy tự động thì không cho mở khóa.
         /// </summary>
         private bool EnsureUnlocked()
         {
             if (_viewModel.IsUnlocked) return true;
+
+            // Đang chạy tự động thì không cho mở khóa cài đặt
+            if (_viewModel.Run.IsAuto)
+            {
+                MessageBox.Show(this, "Đang chạy tự động. Tắt tự động rồi mới mở khóa cài đặt.", "Khóa cài đặt",
+                                MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
 
             var login = new SettingsLoginWindow(setup: false) { Owner = this };
             if (login.ShowDialog() != true) return false;

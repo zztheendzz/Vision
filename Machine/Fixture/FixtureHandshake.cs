@@ -602,7 +602,8 @@ namespace Machine.Fixture
         /// </summary>
         private async Task FaultAsync(FixtureUnit fixture, string reason)
         {
-            await WriteEnableAsync(fixture.FixtureNo, false, "khuôn lỗi chờ xử lý");
+            await WriteEnableAsync(fixture.FixtureNo
+                , false, "khuôn lỗi chờ xử lý");
             string? zero = await OnUiTaskAsync(() => fixture.PublishDoorAsync(DoorSignal.Closed, "khuôn lỗi chờ xử lý"));
             await OnUiAsync(() => { fixture.SetAutoFault(reason); return true; });
             _log($"[khuôn - LỖI] Khuôn {fixture.FixtureNo:00} ({fixture.Name}) LỖI CHỜ XỬ LÝ: {reason}." +
