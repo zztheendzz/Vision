@@ -76,19 +76,19 @@ namespace Communication.Common.Config
         /// <summary>Tạo ô "Tự nối lại sau (giây)" dùng chung cho mọi loại thiết bị.</summary>
         private static FieldDef ReconnectField(int seconds = 5)
             => Int(KeyReconnectSec, "Tự nối lại sau (giây, 0 = tắt)", seconds, 0, 3600, "Chung",
-                   "Thiết bị mất kết nối, hoặc kết nối (lúc mở app / bấm Kết nối) không được, thì sau chừng này giây tự thử lại, lặp lại tới khi nối được. Bấm Ngắt kết nối hoặc bỏ tick Bật thì không tự nối.");
+                   "Thiết bị mất kết nối, hoặc kết nối (lúc mở app / bấm Kết nối) không được, lặp lại tới khi nối được.");
 
         /// <summary>Ô chung cho mọi loại thiết bị: mở app thì tự kết nối các thiết bị đang Bật.</summary>
         public const string KeyAutoConnect = "AutoConnectOnStart";
         /// <summary>Tạo ô "Tự kết nối khi mở app" dùng chung cho mọi loại thiết bị.</summary>
         private static FieldDef AutoConnectField()
             => new(KeyAutoConnect, "Tự kết nối khi mở app", FieldKind.Bool, "true", "Chung",
-                   Hint: "Mở app thì tự kết nối mọi thiết bị loại này đang Bật (thứ tự PLC → camera → máy quét → robot → khuôn). Không được thì tự thử lại theo 'Tự nối lại sau'. Robot chỉ kết nối, không chiếm quyền, không bật servo.");
+                   Hint: "Mở app thì tự kết nối mọi thiết bị loại này đang Bật (thứ tự PLC → camera → máy quét → robot → khuôn).Robot chỉ kết nối, không chiếm quyền, không bật servo.");
 
         /// <summary>Tạo ô nhập số nguyên có giới hạn nhỏ nhất / lớn nhất.</summary>
         private static FieldDef Int(string key, string label, int def, double min, double max, string section = "", string hint = "")
             => new(key, label, FieldKind.Integer, def.ToString(), section, Min: min, Max: max, Hint: hint);
-
+         
         /// <summary>Các lệnh gửi khuôn test: khóa, tên hiển thị, mẫu gửi, mẫu trả lời 1 (OK/YES/OPENED), mẫu trả lời 2 (ERROR/NO/CLOSED).</summary>
         public static readonly (string Key, string Title, string Send, string Ok, string Err)[] FixtureCommands =
         {
@@ -278,9 +278,6 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                     ReconnectField(),
                     AutoConnectField(),
                     Choice(KeyMode, "Chế độ", "TCP Split", new[] { Simulated, "TCP", "TCP Split" }, "Chung"),
-                    Choice("OpenKind", "Kiểu mở khuôn test", "Mở ngay", new[] { "Mở ngay", "Mở sau khi có kết quả" }, "Chung"),
-                    Bool("OnlyFail", "Only Fail", false, "Chung"),
-                    Bool("AskMode", "ASK Mode", true, "Chung"),
                     Term(KeyTx, "Ký tự kết thúc TX"),
                     Term(KeyRx, "Ký tự kết thúc RX"),
                     Int("ListenPort", "Cổng nhận", 5002, 1, 65535, "Chung"),
@@ -311,7 +308,7 @@ Choice("PlcSource", "Gửi độ bù của tool nào (ghi vào PLC)", PlcSourceP
                          "Bật: lúc bật tự động hỏi STATE để biết khuôn đang mở / đóng. Tắt (khuôn chưa có lệnh STATE): chờ robot lên Z rồi ĐÓNG mọi khuôn chưa biết là đang đóng, để biết chắc trạng thái."),
                     Bool("Hs.UseCheckSensor", "Gửi CHECKSENSOR trước khi đóng", false, "Bắt tay robot",
                          "Bật: trước khi đóng, gửi CHECKSENSOR cho khuôn và so với bit có hàng PLC (M100x). Khác nhau thì hỏi người dùng."),
-                    Addr("Hs.FixtureReg", "Thanh ghi số khuôn robot vừa bỏ hàng vào / gắp hàng ra (SS)", "D642", "Bắt tay robot"),
+                    Addr("Hs.FixtureReg", "Thanh ghi số khuôn robot vừa thao tác", "D642", "Bắt tay robot"),
                     Int("Hs.CloseDelayMs", "Trễ trước khi ĐÓNG (ms)", 0, 0, 600000, "Bắt tay robot",
                         "Từ lúc thấy bit 'robot bỏ hàng vào' = 1 (đã hạ bit) đến lúc kiểm tra có hàng và gửi lệnh đóng."),
                     Int("Hs.PollMs", "Chu kỳ đọc bit (ms)", 50, 10, 1000, "Bắt tay robot"),
