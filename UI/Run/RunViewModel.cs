@@ -44,7 +44,8 @@ namespace UI.Run
     /// </summary>
     public partial class RunViewModel : ViewModelBase, IDisposable
     {
-        private const int MaxLogChars = 60_000;
+        /// <summary>Log chỉ giữ chừng này dòng gần nhất; quá thì bỏ dòng cũ nhất.</summary>
+        private const int MaxLogLines = 200;
 
         // ================= PHỤ THUỘC =================
 
@@ -54,7 +55,7 @@ namespace UI.Run
         private readonly CameraCapture _capture;           // chụp ảnh mới từ các camera đang nối (Machine)
         private readonly DeviceManager _devices;
         private readonly SynchronizationContext _ui;
-        private readonly StringBuilder _log = new();
+        private readonly Queue<string> _log = new();
 
         // ================= TRẠNG THÁI =================
 
@@ -899,13 +900,15 @@ namespace UI.Run
         /// <summary>Gọi từ thread bất kỳ.</summary>
         private void PostLog(string message) => _ui.Post(_ => AppendLog(message), null);
 
-        /// <summary>Chỉ gọi trên UI thread. Mỗi dòng có giờ ghi (HH:mm:ss.fff) ở đầu; dòng trống giữ nguyên.</summary>
+        /// <summary>
+        /// Chỉ gọi trên UI thread. Mỗi dòng có giờ ghi (HH:mm:ss.fff) ở đầu; dòng trống giữ nguyên.
+        /// Giữ tối đa <see cref="MaxLogLines"/> dòng gần nhất, quá thì xóa dòng cũ nhất.
+        /// </summary>
         private void AppendLog(string message)
         {
-            _log.AppendLine(string.IsNullOrEmpty(message) ? "" : $"{DateTime.Now:HH:mm:ss.fff}  {message}");
-            if (_log.Length > MaxLogChars)
-                _log.Remove(0, _log.Length - MaxLogChars / 2);      // giữ nửa cuối
-            OutputText = _log.ToString();
+            _log.Enqueue(string.IsNullOrEmpty(message) ? "" : $"{DateTime.Now:HH:mm:ss.fff}  {message}");
+            while (_log.Count > MaxLogLines) _log.Dequeue();
+            OutputText = string.Join(Environment.NewLine, _log) + Environment.NewLine;
         }
 
         // ================= GIẢI PHÓNG =================

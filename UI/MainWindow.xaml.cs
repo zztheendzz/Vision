@@ -31,6 +31,8 @@ namespace UI
         private PlcMapWindow? _plcMapWindow;
         // Bề rộng cột Toolbox trước khi ẩn (người dùng có thể đã kéo rộng / hẹp), để hiện lại đúng như cũ
         private GridLength _leftWidth = new(240);
+        // Chiều cao dải tab dưới trước khi ẩn ở tab Tự động (người dùng có thể đã kéo), để hiện lại đúng như cũ
+        private GridLength _bottomHeight = new(250);
 
         public MainWindow()
         {
@@ -68,7 +70,7 @@ namespace UI
             };
 
             // Dựng xong cửa sổ: ẩn / hiện cột Toolbox theo tab đang chọn
-            Loaded += (_, _) => UpdateLeftPanel();
+            Loaded += (_, _) => { UpdateLeftPanel(); UpdateBottomPanel(); };
 
             Closed += (_, _) => _viewModel.Dispose();   // ngắt thiết bị, giải phóng graph và tool
         }
@@ -79,6 +81,40 @@ namespace UI
             // Sự kiện này cũng nổi lên từ ComboBox / ListBox bên trong các tab: chỉ xử lý khi chính TabControl đổi tab
             if (!ReferenceEquals(e.OriginalSource, MainTabs)) return;
             UpdateLeftPanel();
+            UpdateBottomPanel();
+        }
+
+        /// <summary>
+        /// Dải tab dưới (Output / Kết nối / Giao tiếp / Kết quả) ẩn khi đang ở tab Tự động: cột phải đã có Giao tiếp + Log,
+        /// để thêm dải dưới là lặp và chiếm chỗ của các ô khuôn. Thu hàng về 0, nhớ chiều cao cũ để hiện lại đúng.
+        /// </summary>
+        private void UpdateBottomPanel()
+        {
+            // Gọi sớm lúc đang dựng cửa sổ thì bỏ qua (Loaded sẽ gọi lại)
+            if (!IsLoaded || BottomRow == null || BottomSplitRow == null || BottomTabs == null || BottomSplitter == null
+                || AutoTab == null) return;
+
+            bool show = !AutoTab.IsSelected;
+            bool shown = BottomTabs.Visibility == Visibility.Visible;
+            if (show == shown) return;
+
+            if (show)
+            {
+                BottomRow.Height = _bottomHeight;
+                BottomRow.MinHeight = 80;
+                BottomSplitRow.Height = new GridLength(4);
+                BottomTabs.Visibility = Visibility.Visible;
+                BottomSplitter.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _bottomHeight = BottomRow.Height;
+                BottomRow.MinHeight = 0;
+                BottomRow.Height = new GridLength(0);
+                BottomSplitRow.Height = new GridLength(0);
+                BottomTabs.Visibility = Visibility.Collapsed;
+                BottomSplitter.Visibility = Visibility.Collapsed;
+            }
         }
 
         /// <summary>Bấm nút "Ẩn / Hiện Toolbox" trong tab Graph.</summary>

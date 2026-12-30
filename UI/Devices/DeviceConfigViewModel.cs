@@ -100,7 +100,7 @@ namespace UI.Devices
 
         /// <summary>
         /// Nhật ký giao tiếp cho màn Tự động (nửa trên cột Log): như CommLog nhưng BỎ robot (đọc vị trí liên tục khi chờ Z),
-        /// gồm PLC, khuôn test, scanner và kết quả vision. Giữ tối đa 1000 dòng gần nhất.
+        /// gồm PLC, khuôn test, scanner và kết quả vision. Giữ tối đa 200 dòng gần nhất (quá thì xóa dòng cũ nhất).
         /// </summary>
         public ObservableCollection<LogLine> AutoCommLog { get; } = new();
 
@@ -115,7 +115,7 @@ namespace UI.Devices
                 while (CommLog.Count > 2000) CommLog.RemoveAt(0);
                 if (robot) return;
                 AutoCommLog.Add(line);
-                while (AutoCommLog.Count > 1000) AutoCommLog.RemoveAt(0);
+                while (AutoCommLog.Count > 200) AutoCommLog.RemoveAt(0);
             }
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
             if (dispatcher == null || dispatcher.CheckAccess()) Add();
