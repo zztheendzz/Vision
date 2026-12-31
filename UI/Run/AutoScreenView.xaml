@@ -55,92 +55,59 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:FixtureTileViewModel}">
-                                <!-- Một ô khuôn. Nhìn từ xa là biết kết nối:
-                                     - Đã kết nối: viền xanh lá, dải trên cùng xanh "● ĐÃ KẾT NỐI", nền bình thường.
-                                     - Mất kết nối: viền đỏ dày, nền đỏ sẫm, dải trên cùng đỏ "⚠ MẤT KẾT NỐI", chi tiết bên dưới mờ đi (dữ liệu cũ).
-                                     Lỗi chờ xử lý hiện bằng dòng chữ đỏ "LỖI: ..." trong ô -->
-                                <Border Width="260" Margin="4" CornerRadius="4">
+                                <!-- Một ô khuôn: viền màu theo Level (lỗi đỏ, mở xanh lá, đóng xanh dương, mất kết nối xám, chưa rõ cam) -->
+                                <Border Width="260" Margin="4" Padding="8,6" CornerRadius="4" BorderThickness="3"
+                                        Background="{StaticResource VsPanelBrush}">
                                     <Border.Style>
                                         <Style TargetType="Border">
-                                            <Setter Property="BorderBrush" Value="{StaticResource VsDangerBrush}" />
-                                            <Setter Property="BorderThickness" Value="4" />
-                                            <Setter Property="Background" Value="#3A1D1D" />
+                                            <Setter Property="BorderBrush" Value="#D18616" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                <DataTrigger Binding="{Binding Level}" Value="Fault">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource VsDangerBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Level}" Value="Off">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource VsBorderBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Level}" Value="Open">
                                                     <Setter Property="BorderBrush" Value="{StaticResource VsOkBrush}" />
-                                                    <Setter Property="BorderThickness" Value="3" />
-                                                    <Setter Property="Background" Value="{StaticResource VsPanelBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Level}" Value="Closed">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource VsAccentBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
                                     <StackPanel>
-                                        <!-- Dải trạng thái kết nối trên cùng ô: chữ to, nền màu -->
-                                        <Border Padding="8,4">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{StaticResource VsDangerBrush}" />
+                                        <!-- Tên khuôn + nút Reset -->
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Reset" Padding="10,1"
+                                                    Command="{Binding ResetCommand}"
+                                                    ToolTip="Gửi ASK cho khuôn; khuôn trả lời thì xóa lỗi chờ xử lý, khuôn dùng lại trong chạy tự động" />
+                                            <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="{StaticResource VsTextBrush}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock Margin="0,4,0,0" Foreground="{StaticResource VsTextBrush}">
+                                            <Run Text="{Binding DoorText, Mode=OneWay}" FontWeight="SemiBold" />
+                                            <Run Text="  ·  " Foreground="#9D9D9D" />
+                                            <Run Text="{Binding ConnText, Mode=OneWay}" Foreground="#9D9D9D" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding SignalText}" Foreground="{StaticResource VsMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding CodeText}" Foreground="{StaticResource VsTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding SlotsText}" Foreground="{StaticResource VsMutedBrush}" TextWrapping="Wrap" />
+                                        <!-- Lỗi chờ xử lý: chỉ hiện khi có -->
+                                        <TextBlock Text="{Binding FaultText, StringFormat='LỖI: {0}'}" Foreground="#FF6B5E" TextWrapping="Wrap" Margin="0,3,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                            <Setter Property="Background" Value="#1F6F32" />
+                                                        <DataTrigger Binding="{Binding FaultText}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </Border.Style>
-                                            <TextBlock FontWeight="Bold" FontSize="15" Foreground="White" HorizontalAlignment="Center">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Text" Value="&#9888; MẤT KẾT NỐI" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                                <Setter Property="Text" Value="&#9679; ĐÃ KẾT NỐI" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </Border>
-                                        <StackPanel Margin="8,6">
-                                            <!-- Tên khuôn + nút Reset -->
-                                            <DockPanel>
-                                                <Button DockPanel.Dock="Right" Content="Reset" Padding="10,1"
-                                                        Command="{Binding ResetCommand}"
-                                                        ToolTip="Gửi ASK cho khuôn; khuôn trả lời thì xóa lỗi chờ xử lý, khuôn dùng lại trong chạy tự động" />
-                                                <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="{StaticResource VsTextBrush}"
-                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                            </DockPanel>
-                                            <!-- Chi tiết: mất kết nối thì mờ đi (là dữ liệu từ lúc còn kết nối, có thể đã cũ) -->
-                                            <StackPanel>
-                                                <StackPanel.Style>
-                                                    <Style TargetType="StackPanel">
-                                                        <Setter Property="Opacity" Value="0.45" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                                <Setter Property="Opacity" Value="1" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </StackPanel.Style>
-                                                <TextBlock Text="{Binding DoorText}" Margin="0,4,0,0" FontWeight="SemiBold" Foreground="{StaticResource VsTextBrush}" />
-                                                <TextBlock Text="{Binding SignalText}" Foreground="{StaticResource VsMutedBrush}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding CodeText}" Foreground="{StaticResource VsTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                                <TextBlock Text="{Binding SlotsText}" Foreground="{StaticResource VsMutedBrush}" TextWrapping="Wrap" />
-                                                <!-- Lỗi chờ xử lý: chỉ hiện khi có -->
-                                                <TextBlock Text="{Binding FaultText, StringFormat='LỖI: {0}'}" Foreground="#FF6B5E" TextWrapping="Wrap" Margin="0,3,0,0">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding FaultText}" Value="">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                                <TextBlock Text="{Binding MessageText}" Foreground="{StaticResource VsMutedBrush}" FontSize="11"
-                                                           TextWrapping="Wrap" Margin="0,3,0,0" MaxHeight="45" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                        </StackPanel>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding MessageText}" Foreground="{StaticResource VsMutedBrush}" FontSize="11"
+                                                   TextWrapping="Wrap" Margin="0,3,0,0" MaxHeight="45" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>

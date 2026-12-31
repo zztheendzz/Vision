@@ -43,8 +43,8 @@ namespace UI.Run
         [ObservableProperty] private string _messageText = "";
         // Lỗi chờ xử lý (rỗng = không lỗi)
         [ObservableProperty] private string _faultText = "";
-        // Đang kết nối: viền ô xanh lá; mất kết nối: viền đỏ
-        [ObservableProperty] private bool _isConnected;
+        // Mức hiển thị để tô màu ô: Fault, Off, Open, Closed, Unknown
+        [ObservableProperty] private string _level = "Unknown";
         // Đang reset: khóa nút
         [ObservableProperty] private bool _resetting;
 
@@ -55,7 +55,6 @@ namespace UI.Run
             int no = u.FixtureNo;
 
             Title = $"Khuôn {no:00} – {u.Name}";
-            IsConnected = u.IsConnected;
             ConnText = u.IsConnected ? "Đã kết nối" : "Mất kết nối";
             DoorText = (u.IsOpen == true ? "Đang mở" : u.IsOpen == false ? "Đang đóng" : "Chưa rõ") + (u.Busy ? " (đang gửi lệnh…)" : "");
 
@@ -86,6 +85,13 @@ namespace UI.Run
 
             MessageText = u.Message;
             FaultText = u.AutoFault ?? "";
+
+            // Màu ô: lỗi > mất kết nối > mở > đóng > chưa rõ
+            Level = u.AutoFault != null ? "Fault"
+                  : !u.IsConnected ? "Off"
+                  : u.IsOpen == true ? "Open"
+                  : u.IsOpen == false ? "Closed"
+                  : "Unknown";
         }
 
         /// <summary>Chữ của bước mã test.</summary>
@@ -98,6 +104,7 @@ namespace UI.Run
             JobStep.NeedsCheck => "cần kiểm tra",
             _ => step.ToString(),
         };
+
         /// <summary>
         /// Nút Reset: gửi ASK cho khuôn (như nút RESET ở tab Kết nối). Khuôn trả lời thì app xóa lỗi chờ xử lý
         /// và cập nhật trạng thái slot; khuôn dùng lại được trong chạy tự động.
